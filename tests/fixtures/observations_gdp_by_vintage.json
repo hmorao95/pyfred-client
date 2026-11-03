@@ -1,0 +1,18 @@
+{
+  "realtime_start": "2013-06-26",
+  "realtime_end": "2013-07-31",
+  "observation_start": "2013-01-01",
+  "observation_end": "2013-04-01",
+  "units": "lin",
+  "output_type": 2,
+  "file_type": "json",
+  "order_by": "observation_date",
+  "sort_order": "asc",
+  "count": 2,
+  "offset": 0,
+  "limit": 100000,
+  "observations": [
+    {"date": "2013-01-01", "GDP_20130626": "15963.4", "GDP_20130731": "15963.4"},
+    {"date": "2013-04-01", "GDP_20130626": ".", "GDP_20130731": "16633.4"}
+  ]
+}

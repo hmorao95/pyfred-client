@@ -1,0 +1,53 @@
+"""
+Public package interface for :mod:`pyfred`.
+
+This package wraps the FRED and ALFRED API of the Federal Reserve Bank of
+St. Louis: hundreds of thousands of economic time series, each with its
+history of revisions (vintages), organised by categories, releases and tags.
+The implementation lives in :mod:`pyfred.core`; the names most callers need
+are re-exported here, so ``from pyfred import FredClient`` is enough.
+
+Exports:
+    FredClient: The client for series, observations, vintages and listings.
+    UNITS: FRED's ``units`` transformations (``pch``, ``pc1``, ``log``, ...).
+    FREQUENCIES: FRED's ``frequency`` aggregation codes.
+    AGGREGATIONS: FRED's ``aggregation_method`` codes.
+    OUTPUT_TYPES: FRED's ``output_type`` codes for real-time observations.
+    EARLIEST: The earliest real-time day (``1776-07-04``).
+    LATEST: The latest real-time day (``9999-12-31``, "still current").
+    BASE_URL: Root of the FRED API.
+    KEY_ENV: The environment variable read for the API key.
+    DEFAULT_CACHE_DIR: Default ``cache_dir`` (``~/.cache/pyfred``); pass
+        ``cache_dir=None`` instead to turn the on-disk cache off.
+    main: Entry point for the ``python-fire`` command-line interface.
+"""
+
+from __future__ import annotations
+
+from pyfred.core import (
+    AGGREGATIONS,
+    BASE_URL,
+    DEFAULT_CACHE_DIR,
+    EARLIEST,
+    FREQUENCIES,
+    KEY_ENV,
+    LATEST,
+    OUTPUT_TYPES,
+    UNITS,
+    FredClient,
+    main,
+)
+
+__all__ = [
+    "AGGREGATIONS",
+    "BASE_URL",
+    "DEFAULT_CACHE_DIR",
+    "EARLIEST",
+    "FREQUENCIES",
+    "KEY_ENV",
+    "LATEST",
+    "OUTPUT_TYPES",
+    "UNITS",
+    "FredClient",
+    "main",
+]
