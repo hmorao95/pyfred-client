@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-03
+
 ### Added
 
 - `FredClient` for the FRED and ALFRED API of the Federal Reserve Bank of
@@ -48,4 +50,5 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Network-mocked test suite with fixtures modelled on the documented
   examples, one opt-in live test (needs a key), Sphinx docs.
 
-[Unreleased]: https://github.com/hmorao95/fred-api/commits/main
+[Unreleased]: https://github.com/hmorao95/fred-api/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hmorao95/fred-api/releases/tag/v0.1.0
