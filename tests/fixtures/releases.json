@@ -1,0 +1,13 @@
+{
+  "realtime_start": "2013-08-13",
+  "realtime_end": "2013-08-13",
+  "order_by": "release_id",
+  "sort_order": "asc",
+  "count": 2,
+  "offset": 0,
+  "limit": 1000,
+  "releases": [
+    {"id": 9, "realtime_start": "2013-08-13", "realtime_end": "2013-08-13", "name": "Advance Monthly Sales for Retail and Food Services", "press_release": true, "link": "http://www.census.gov/retail/"},
+    {"id": 53, "realtime_start": "2013-08-13", "realtime_end": "2013-08-13", "name": "Gross Domestic Product", "press_release": true, "link": "http://www.bea.gov/national/index.htm"}
+  ]
+}
