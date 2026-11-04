@@ -9,15 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
-- wrapkit is now pinned at v0.2.4 (was v0.2.2). Incremental updates keep
-  codes such as `"NA"` as text when they read back the stored CSV (they
-  were read as missing, so those rows turned into duplicates), and no
-  longer crash when a compared column goes between missing and a value. A
-  cache entry left half-written by a crash is re-fetched instead of raising.
-- wrapkit is now pinned at v0.2.5 (was v0.2.4). Incremental updates match
-  a numeric key whether it reads `110` or `110.0` (a key column turns
-  float when a fetch has a gap in it), so a revised row replaces the
-  stored one instead of being added next to it.
+### Fixed
+
+- wrapkit is now pinned at v0.2.6 (was v0.2.2), which brings these fixes:
+  - Codes such as `"NA"` (Namibia) stay text when the stored CSV is read back;
+    they used to turn blank, so those rows were re-added as duplicates.
+  - Stored numbers read back exactly, so on pandas before 3.1 unchanged values
+    no longer count as revisions and rewrite the file on every run.
+  - Comparing a column that goes between missing and a value no longer crashes
+    the update.
+  - A numeric key matches whether it reads `110` or `110.0`, so a revised row
+    replaces the stored one instead of being added next to it.
+  - A cache entry left half-written by a crash is fetched again instead of
+    raising.
 
 ## [0.1.1] - 2026-11-03
 
