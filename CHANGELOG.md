@@ -11,8 +11,6 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
-### Fixed
-
 - wrapkit is now pinned at v0.2.6 (was v0.2.2), which brings these fixes:
   - Codes such as `"NA"` (Namibia) stay text when the stored CSV is read back;
     they used to turn blank, so those rows were re-added as duplicates.
