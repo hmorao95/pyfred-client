@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-03
+
+### Changed
+
+- `.gitignore` now also ignores LaTeX build files (`*.aux`, `*.log`,
+  `*.synctex.gz`, `*.fdb_latexmk` and the like) and Jupyter checkpoints
+  (`.ipynb_checkpoints/`). No change to the package.
+
 ## [0.1.0] - 2026-11-03
 
 ### Added
@@ -50,5 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Network-mocked test suite with fixtures modelled on the documented
   examples, one opt-in live test (needs a key), Sphinx docs.
 
-[Unreleased]: https://github.com/hmorao95/fred-api/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/hmorao95/fred-api/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/hmorao95/fred-api/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hmorao95/fred-api/releases/tag/v0.1.0
