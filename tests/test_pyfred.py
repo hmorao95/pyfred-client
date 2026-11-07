@@ -558,6 +558,21 @@ def test_raw(client: FredClient, fake: FakeFred) -> None:
         client.raw("series", api_key="x")
 
 
+def test_raw_joins_lists(client: FredClient) -> None:
+    """List values are joined as FRED expects, not sent as Python reprs."""
+    answer = client.raw(
+        "tags/series",
+        tag_names=["usa", "m2"],
+        exclude_tag_names=("nsa",),
+        vintage_dates=["2013-06-26", "2013-07-31"],
+    )
+    assert answer["params"] == {
+        "tag_names": "usa;m2",
+        "exclude_tag_names": "nsa",
+        "vintage_dates": "2013-06-26,2013-07-31",
+    }
+
+
 def test_paged_rejects_bad_payload(
     client: FredClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -892,6 +907,8 @@ def test_cli_browsing(cli: Any, fake: FakeFred) -> None:
     assert "nation" in fire.Fire(cli, command=["tags", "--tag-group-id", "geot"])
     raw = fire.Fire(cli, command=["raw", "sources", "--limit", "2"])
     assert json.loads(raw) == {"endpoint": "sources", "params": {"limit": "2"}}
+    fire.Fire(cli, command=["raw", "tags/series", "--tag-names", "usa,m2"])
+    assert fake.calls[-1][1] == {"tag_names": "usa;m2"}
 
 
 def test_cli_observations_and_out(cli: Any, tmp_path: Path, fake: FakeFred) -> None:
@@ -955,6 +972,18 @@ def test_cli_update_csv(cli: Any, fake: FakeFred) -> None:
         cli, command=["update-csv", "rt.csv", "GDP", "--realtime-start", EARLIEST]
     )
     assert fake.observation_calls()[-1]["realtime_start"] == EARLIEST
+
+
+@pytest.mark.parametrize("content", ["", "series_id,date,value\n"])
+def test_cli_update_csv_start_on_empty_file(
+    cli: Any, fake: FakeFred, tmp_path: Path, content: str
+) -> None:
+    """A zero-byte or header-only CSV is still a first run: --start applies."""
+    target = tmp_path / "outputs" / "gnp.csv"
+    target.parent.mkdir()
+    target.write_text(content)
+    fire.Fire(cli, command=["update-csv", "gnp.csv", "GNPCA", "--start", "1930"])
+    assert fake.observation_calls()[-1]["observation_start"] == "1930-01-01"
 
 
 def test_main_turns_errors_into_exit_code(

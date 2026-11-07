@@ -213,6 +213,11 @@ _CLI_HANDLER_FLAG = "_pyfred_cli_handler"
 # --------------------------------------------------------------------------- #
 # Arguments
 # --------------------------------------------------------------------------- #
+# FRED's semicolon-delimited list parameters; the others (``vintage_dates``)
+# are comma-separated.
+_SEMICOLON_LISTS = frozenset({"tag_names", "exclude_tag_names"})
+
+
 def _texts(values: object, seps: str = r"[,;\s]+") -> list[str]:
     """
     Normalise a multi-value argument to a list of trimmed strings.
@@ -414,6 +419,23 @@ def _tag_list(values: object) -> str | None:
     if values is None:
         return None
     return ";".join(_texts(values, r"[,;]+")) or None
+
+
+def _raw_value(name: str, value: object) -> str:
+    """
+    Render one :meth:`FredClient.raw` parameter as query text.
+
+    Args:
+        name (str): The parameter name.
+        value (object): Its value; a list or tuple is joined.
+
+    Returns:
+        str: The text sent to the API.
+    """
+    if isinstance(value, (list, tuple)):
+        sep = ";" if name in _SEMICOLON_LISTS else ","
+        return sep.join(str(v).strip() for v in value)
+    return str(value)
 
 
 def _observation_queries(
@@ -893,18 +915,23 @@ class FredClient:
                 break
         return items
 
-    def raw(self, endpoint: str, **params: str | int) -> dict[str, Any]:
+    def raw(
+        self, endpoint: str, **params: str | int | Sequence[str | int]
+    ) -> dict[str, Any]:
         """
         Call any FRED endpoint and return its decoded JSON answer.
 
         The escape hatch for endpoints without a method here (``sources``,
         ``release/dates``, ``series/categories``, ``related_tags``, ...). The
-        client adds the key and ``file_type=json``; nothing is paged.
+        client adds the key and ``file_type=json``; nothing is paged. A list
+        or tuple value is joined the way FRED documents its list parameters:
+        with ``;`` for ``tag_names`` and ``exclude_tag_names``, with ``,``
+        otherwise (``vintage_dates``).
 
         Args:
             endpoint (str): The endpoint below ``/fred/``, such as
                 ``"release/dates"`` (a leading ``/`` or ``fred/`` is ignored).
-            **params (str | int): Its query parameters.
+            **params (str | int | Sequence[str | int]): Its query parameters.
 
         Returns:
             dict[str, Any]: The answer.
@@ -919,7 +946,7 @@ class FredClient:
             msg = "raw() sets api_key and file_type itself."
             raise ValueError(msg)
         path = endpoint.strip().strip("/").removeprefix("fred/")
-        return self._request(path, [(k, str(v)) for k, v in params.items()])
+        return self._request(path, [(k, _raw_value(k, v)) for k, v in params.items()])
 
     # ------------------------------------------------------------------ #
     # Series metadata and browsing
@@ -2094,13 +2121,15 @@ class _Cli:
         )  # fmt: skip
         return self._show(frame, out)
 
-    def raw(self, endpoint: str, **params: str | int) -> str:
+    def raw(self, endpoint: str, **params: str | int | Sequence[str | int]) -> str:
         """
         Call any endpoint and print its JSON answer.
 
         Args:
             endpoint (str): The endpoint below ``/fred/`` (``release/dates``).
-            **params (str | int): Its query parameters (``--release-id 53``).
+            **params (str | int | Sequence[str | int]): Its query parameters
+                (``--release-id 53``); a list (``--tag-names usa,m2``, which
+                fire reads as a tuple) is joined as FRED expects.
 
         Returns:
             str: The answer as indented JSON.
@@ -2127,7 +2156,11 @@ class _Cli:
         Args:
             path (str): CSV to create or update; a bare name goes to ``outputs/``.
             series_ids (str): Series ids, separated by ``,`` or ``;``.
-            start (str | None): First observation date on the initial run.
+            start (str | None): First observation date on the initial run
+                (while the CSV is missing, empty or holds no rows). Later
+                runs re-fetch from the look-back instead, so the same command
+                can be scheduled; to re-fetch from an earlier date, pass
+                ``start`` to :meth:`FredClient.update_csv`.
             lookback_days (int): Days re-fetched before the last stored date.
             units (str | None): Transformation (``pch``, ``pc1``, ...).
             frequency (str | None): Aggregate to this frequency.
@@ -2149,7 +2182,9 @@ class _Cli:
         }
         kwargs: dict[str, Any] = {k: v for k, v in options.items() if v is not None}
         kwargs["tidy"] = tidy
-        if start and not Path(path).exists():
+        # --start applies until the file holds an observation: a missing,
+        # zero-byte or header-only CSV is still a first run.
+        if start and _last_date(Path(path)) is None:
             kwargs["start"] = as_text(start)
         changed = self._fred.update_csv(
             path, series_ids, lookback_days=lookback_days, **kwargs
