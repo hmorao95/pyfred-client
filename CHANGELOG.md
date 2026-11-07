@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- wrapkit is now pinned at v0.2.7 (was v0.2.6). Month bounds written
+  `2024-6`, `06/2024`, `Jun 2024` or `2024.06` now cover the whole month; as
+  an `end` they used to stop at the month's first day.
+
 ## [0.1.2] - 2026-11-04
 
 ### Fixed
