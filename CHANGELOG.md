@@ -9,28 +9,47 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
-- wrapkit is now pinned at v0.2.8 (was v0.2.6), which brings these fixes:
-  - Month bounds written `2024-6`, `06/2024`, `Jun 2024` or `2024.06` now
-    cover the whole month; as an `end` they used to stop at the month's first
-    day.
-  - The SDMX month spelling `2024-M06` now means June 2024. It was read as 1
-    January 2024, so an `end` bound kept only that day.
-  - With `--log-file`, the traceback of a failed command now has the same
-    secrets masked as the log lines. It used to show them: an error that
-    quotes the request URL carried the key.
-  - A failed TLS certificate check now fails at once. It used to be retried
-    four times, about 15 s of waiting, before the same error.
-  - A cache lifetime of 0 now always refetches. An entry written a moment
-    earlier could still be served when its file time was a hair ahead of the
-    clock.
-  - `--out ./data.csv` now writes to the current directory, as a path with a
-    folder should; it used to land in `outputs/data.csv`.
 - On Windows, a clone whose path has non-ASCII characters (such as
   `C:\Users\João\...`) left `pyfred` unimportable when `uv sync` built the
   environment on Python 3.10 or 3.11, which read the editable install's `.pth`
   file in the ANSI code page. The development environment now defaults to
   Python 3.12 (`.python-version`), which reads it as UTF-8. CI still runs the
   checks on 3.10. The README gives workarounds for 3.10 and 3.11.
+
+### Security
+
+- wrapkit is now pinned at
+  [v0.2.9](https://github.com/hmorao95/wrapkit/releases/tag/v0.2.9) (was
+  v0.2.6), which brings these fixes:
+  - The API key is now also masked in records from `urllib3.connection`,
+    `urllib3.poolmanager` and `httpcore`. urllib3 logs the full request URL,
+    key included, at WARNING when a response's headers fail to parse. Those
+    loggers were not covered, so a script or notebook with root log handlers
+    could log the key in clear.
+  - Cache entries are written through a temp file created exclusively under a
+    random name, owner-only on POSIX. Another account that can write the
+    cache directory can no longer redirect the write to another file, and two
+    writes of the same entry no longer break each other. An entry that is not
+    a regular file is ignored.
+  - The CLI's one-line error message is masked by wrapkit too. pyfred
+    already masked the key in HTTP and transport errors, so this is a second
+    layer; the output is unchanged.
+  - Also from v0.2.7 and v0.2.8:
+    - Month bounds written `2024-6`, `06/2024`, `Jun 2024` or `2024.06` now
+      cover the whole month; as an `end` they used to stop at the month's
+      first day.
+    - The SDMX month spelling `2024-M06` now means June 2024. It was read as
+      1 January 2024, so an `end` bound kept only that day.
+    - With `--log-file`, the traceback of a failed command now has the key
+      masked as the log lines do. pyfred already re-raises transport errors
+      with the key masked, so this too is a second layer.
+    - A failed TLS certificate check now fails at once. It used to be retried
+      four times, about 15 s of waiting, before the same error.
+    - A cache lifetime of 0 now always refetches. An entry written a moment
+      earlier could still be served when its file time was a hair ahead of
+      the clock.
+    - `--out ./data.csv` now writes to the current directory, as a path with
+      a folder should; it used to land in `outputs/data.csv`.
 
 ## [0.1.2] - 2026-11-04
 
