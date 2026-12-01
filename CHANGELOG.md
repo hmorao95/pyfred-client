@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   [v0.2.10](https://github.com/hmorao95/wrapkit/releases/tag/v0.2.10) (was
   v0.2.9): a cached answer whose file time is ahead of the clock is now
   fetched again instead of being served as fresh.
+- `update-csv --start` was dropped when the CSV existed but was empty or held
+  only a header, although such a file is written from scratch like a missing
+  one. `--start` now applies until the file holds an observation; later runs
+  re-fetch from the look-back, as documented.
+- `raw()` (and `fred-api raw`) sent a list or tuple value as its Python repr
+  (`['usa', 'm2']`). Lists are now joined as FRED expects: with `;` for
+  `tag_names` and `exclude_tag_names`, with `,` otherwise (`vintage_dates`).
 
 ## [0.1.3] - 2026-11-18
 
