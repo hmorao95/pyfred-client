@@ -49,3 +49,13 @@ jobs:
 
       - name: Tests
         run: uv run pytest
+
+      # Smoke test against the real FRED API, with the FRED_API_KEY repository
+      # secret. Skipped on pull requests from forks, which cannot read secrets;
+      # the test itself skips when the key is empty. --no-cov: one test cannot
+      # meet the coverage threshold.
+      - name: Live API smoke test
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: uv run pytest -m live --no-cov

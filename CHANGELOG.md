@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- CI runs the live smoke test against the real FRED API, with the
+  `FRED_API_KEY` repository secret. Pull requests from forks skip it.
+
 ### Fixed
 
 - wrapkit is now pinned at
