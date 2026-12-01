@@ -8,8 +8,8 @@ authors:
   - family-names: "Morão"
     given-names: "Hugo"
     email: "hfmorao@gmail.com"
-version: "0.1.3"
-date-released: "2026-11-18"
+version: "0.1.4"
+date-released: "2026-12-01"
 license: MIT
 repository-code: "https://github.com/hmorao95/fred-api"
 url: "https://github.com/hmorao95/fred-api"

@@ -348,7 +348,7 @@ uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
 
 If you use this wrapper, please cite it (see [CITATION.cff](CITATION.cff)):
 
-> Morão, H. (2026). *fred-api* (v0.1.3) [Software].
+> Morão, H. (2026). *fred-api* (v0.1.4) [Software].
 > https://github.com/hmorao95/fred-api
 
 Please also credit the data source: Federal Reserve Bank of St. Louis, FRED

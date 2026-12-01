@@ -1,6 +1,6 @@
 [project]
 name = "fred-api"
-version = "0.1.3"
+version = "0.1.4"
 description = "Python wrapper for the St. Louis Fed's FRED and ALFRED API: economic time series, their revisions and vintages, searches, categories, releases and tags as typed pandas or polars DataFrames."
 readme = "README.md"
 requires-python = ">=3.10"
