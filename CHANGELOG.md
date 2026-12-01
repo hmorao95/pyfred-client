@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-01
+
 ### Added
 
 - CI runs the live smoke test against the real FRED API, with the
@@ -139,7 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Network-mocked test suite with fixtures modelled on the documented
   examples, one opt-in live test (needs a key), Sphinx docs.
 
-[Unreleased]: https://github.com/hmorao95/fred-api/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/hmorao95/fred-api/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/hmorao95/fred-api/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/hmorao95/fred-api/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hmorao95/fred-api/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hmorao95/fred-api/compare/v0.1.0...v0.1.1
