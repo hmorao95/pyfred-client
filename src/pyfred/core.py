@@ -25,11 +25,10 @@ This module hides that behind a small, typed client. :class:`FredClient`:
     tags,
   * calls any other endpoint (:meth:`~FredClient.raw`), writes CSV/Excel/
     Parquet/JSON and keeps a CSV current with incremental upserts
-    (:meth:`~FredClient.update_csv`),
-  * caches raw JSON answers on disk so repeat calls are cheap.
+    (:meth:`~FredClient.update_csv`).
 
-The API key is a secret that travels in the query string: it is never logged,
-never part of a cache file name and never quoted in an error message.
+The API key is a secret that travels in the query string: it is never logged
+and never quoted in an error message.
 
 The module also defines a small :class:`_Cli` facade that `python-fire
 <https://github.com/google/python-fire>`_ turns into a command-line interface.
@@ -57,14 +56,13 @@ import json  # Renders raw answers in the CLI.
 import os  # Reads the API key from the environment.
 import re  # Splits series ids, recognises vintage keys and dates.
 from collections.abc import Iterable  # Tells one value from several.
-from pathlib import Path  # Cross-platform paths for the cache and outputs.
+from pathlib import Path  # Cross-platform paths for the outputs.
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 import pandas as pd  # The tabular data type returned throughout.
 import requests  # HTTP client for the FRED API.
 
-# Shared plumbing of the wrappers (logging, cache, retries, frames, CLI).
-from wrapkit.cache import DEFAULT_CACHE_DIR, DiskCache, resolve_cache_dir
+# Shared plumbing of the wrappers (logging, retries, frames, CLI).
 from wrapkit.cli import as_text, resolve_out, run, set_parse_fns
 from wrapkit.frames import as_polars as _to_polars
 from wrapkit.frames import period_end, period_start, tidy_frame
@@ -85,14 +83,12 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     import polars as pl
-    from wrapkit.cache import CacheDir
     from wrapkit.io import FrameFormat
 
 # Only the public surface is exported; helpers and the CLI facade stay private.
 __all__ = [
     "AGGREGATIONS",
     "BASE_URL",
-    "DEFAULT_CACHE_DIR",
     "EARLIEST",
     "FREQUENCIES",
     "KEY_ENV",
@@ -105,7 +101,7 @@ __all__ = [
     "main",
 ]
 
-# Package name, also the cache directory under ``~/.cache``.
+# Package name.
 _PACKAGE = "pyfred"
 
 # Distribution name, for the polars install hint.
@@ -763,23 +759,17 @@ class FredClient:
 
     One instance describes, searches and browses series and reads their
     observations (current or as of past vintages) into typed DataFrames,
-    paging for you. Network access, retries, the API key and on-disk
-    response caching are handled internally.
+    paging for you. Network access, retries, the throttle and the API key
+    are handled internally; every call goes to the API.
 
     Args:
         api_key (str | None): FRED API key (free, from
             https://fredaccount.stlouisfed.org/apikeys). Defaults to the
             ``FRED_API_KEY`` environment variable. It is sent as a query
-            parameter, never logged, never part of a cache file name and
-            never quoted in an error.
-        cache_dir (str | Path | None): Directory for cached JSON answers.
-            Defaults to :data:`DEFAULT_CACHE_DIR`, i.e. ``~/.cache/pyfred``
-            (resolved when the client is built). ``None`` (or ``""``) disables
-            on-disk caching.
-        cache_ttl_hours (float): How long a cached answer stays fresh.
+            parameter, never logged and never quoted in an error.
         timeout (float): Per-request timeout in seconds.
-        requests_per_second (float | None): Rate of network requests (cache
-            hits never wait). ``None`` (the default) or ``0`` means
+        requests_per_second (float | None): Rate of network requests.
+            ``None`` (the default) or ``0`` means
             :data:`RATE_LIMIT`, one request every 2 seconds; a slower rate is
             allowed, a faster one raises ``RateLimitError``. The throttle
             cannot be turned off.
@@ -791,8 +781,6 @@ class FredClient:
     def __init__(
         self,
         api_key: str | None = None,
-        cache_dir: CacheDir = DEFAULT_CACHE_DIR,
-        cache_ttl_hours: float = 12.0,
         timeout: float = 60.0,
         requests_per_second: float | None = None,
         max_retries: int = 4,
@@ -804,10 +792,6 @@ class FredClient:
         Args:
             api_key (str | None): FRED API key; the ``FRED_API_KEY``
                 environment variable when ``None``.
-            cache_dir (str | Path | None): Where to cache answers; omit it (or
-                pass :data:`DEFAULT_CACHE_DIR`) for the default, ``None`` to
-                disable disk caching.
-            cache_ttl_hours (float): Freshness window for cached answers.
             timeout (float): Per-request timeout in seconds.
             requests_per_second (float | None): Network-request rate, at most
                 :data:`RATE_LIMIT`; ``None`` or ``0`` for the limit's rate.
@@ -831,13 +815,6 @@ class FredClient:
         # Belt and braces: log lines are built without the key, but should one
         # ever quote it (urllib3 logs full URLs), it is masked.
         _REDACT.register(key)
-        self.cache_dir = resolve_cache_dir(cache_dir, _PACKAGE)
-        self._cache = DiskCache(
-            self.cache_dir,
-            cache_ttl_hours * 3600.0,
-            hidden=(_KEY_PARAM,),
-            logger=_log,
-        )
         self.timeout = timeout
         self._policy = _FredRetryPolicy(max_retries=max_retries)
         if session is None:
@@ -856,12 +833,12 @@ class FredClient:
         Describe the client without revealing the API key.
 
         Returns:
-            str: ``FredClient(cache_dir=..., api_key=set)``.
+            str: ``FredClient(api_key=set)``.
         """
-        return f"FredClient(cache_dir={self.cache_dir!r}, api_key=set)"
+        return "FredClient(api_key=set)"
 
     # ------------------------------------------------------------------ #
-    # HTTP + cache
+    # HTTP
     # ------------------------------------------------------------------ #
     def _request(
         self, endpoint: str, params: Sequence[tuple[str, str]] = ()
@@ -869,11 +846,10 @@ class FredClient:
         """
         Perform one GET below :data:`BASE_URL` and return the decoded JSON.
 
-        Serves a fresh cached answer when one exists; otherwise calls the API
-        (retrying 429/5xx answers and dropped connections), turns an error
-        answer into a short message and caches the answer. The key is added
-        only to the request itself: the cache key, the log lines and any error
-        message are built without it.
+        Calls the API (retrying 429/5xx answers and dropped connections) and
+        turns an error answer into a short message. The key is added only to
+        the request itself: the log lines and any error message are built
+        without it.
 
         Args:
             endpoint (str): Path below the base URL, e.g. ``"series/observations"``.
@@ -893,9 +869,6 @@ class FredClient:
         """
         url = f"{BASE_URL}/{endpoint}"
         query = [*params, ("file_type", "json")]
-        hit, payload = self._cache.get(url, query)
-        if hit:
-            return dict(payload)
         _log.debug("GET %s %s", endpoint, loggable(query, (_KEY_PARAM,)))
         try:
             resp = get_with_retries(
@@ -926,7 +899,6 @@ class FredClient:
         if "error_message" in payload:
             msg = f"FRED API error for {endpoint}: {payload['error_message']}"
             raise RuntimeError(_REDACT.redact(msg))
-        self._cache.put(url, query, payload)
         return payload
 
     def _paged(

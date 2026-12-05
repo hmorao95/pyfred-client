@@ -11,10 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 - README section "Data and terms" (replaces "Data source & license"): the MIT
   License covers the code only; FRED's terms prohibit storing, caching or
-  archiving FRED content, which the default cache, `update_csv`, `to_parquet`
-  and `--out` files do; copyrighted series need their owner's permission.
-  The "Cache" section points to it. The terms link now goes to
-  https://fred.stlouisfed.org/legal.
+  archiving FRED content, which `update_csv`, `to_parquet` and `--out` files
+  do; copyrighted series need their owner's permission. The terms link now
+  goes to https://fred.stlouisfed.org/legal.
 - `tests/fixtures/NOTICE.md`: where the fixtures come from.
 
 ### Changed
@@ -34,6 +33,19 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - wrapkit is now pinned at
   [v0.3.1](https://github.com/hmorao95/wrapkit/releases/tag/v0.3.1) (was
   v0.2.10), for its `RateLimit` and the shared throttle that enforces it.
+
+### Removed
+
+- **Breaking:** the on-disk response cache is gone, since FRED's terms
+  prohibit storing or caching its content. The `cache_dir` and
+  `cache_ttl_hours` arguments of `FredClient`, its `cache_dir` attribute and
+  the `pyfred.DEFAULT_CACHE_DIR` constant are removed (passing either
+  argument now raises `TypeError`), and the CLI no longer caches. Every call
+  now goes to the API, so a repeated call is a new request; each one still
+  waits its turn at the strict shared throttle (one request every 2
+  seconds). The client still remembers each series' metadata for the tidy
+  `unit` column while it lives. The old cache folder, `~/.cache/pyfred`, is
+  no longer read or written and can be deleted by hand.
 
 ## [0.1.4] - 2026-12-01
 

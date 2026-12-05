@@ -31,8 +31,9 @@ first release. This wrapper handles the API's habits for you:
   FRED's categories, releases and tags; calls any other endpoint raw.
 - Returns polars on request, exports to CSV/Excel/Parquet/JSON and keeps a
   CSV current with incremental upserts.
-- Caches raw JSON answers on disk (12 h), keeps to FRED's request limit
-  (one request every 2 seconds) and retries throttled or failed calls.
+- Keeps to FRED's request limit (one request every 2 seconds) and retries
+  throttled or failed calls. Nothing is cached on disk: every call goes to
+  the API.
 
 The API needs a free API key, which is treated as a secret throughout.
 
@@ -194,7 +195,7 @@ publishes `.`). Rows are sorted by series, date and real-time start.
 | `date` | the observation date (`datetime64[ns]`) |
 | `series_id` | the series (and `realtime_start`, `realtime_end` for a real-time query) |
 | `value` | float |
-| `unit` | the series' unit from its metadata (one extra, cached request per series); with a transformation, its name with the unit in brackets (`Percent Change from Year Ago (Index 1982-1984=100)`) |
+| `unit` | the series' unit from its metadata (one extra request per series, remembered by the client); with a transformation, its name with the unit in brackets (`Percent Change from Year Ago (Index 1982-1984=100)`) |
 
 ### Polars
 
@@ -236,31 +237,9 @@ one the client stops at once with an error that says where to get it.
 
 The key travels as a query parameter, so it is handled as a secret: log lines
 are built without it, and the package and HTTP loggers (urllib3 logs full
-URLs) mask it should it ever appear; it is not part of any cache key or cache
-file name (two keys share one cache); it is never written to an output file;
+URLs) mask it should it ever appear; it is never written to an output file;
 error answers and transport errors are re-raised with it masked. The CLI
 reads it only from the environment, never from a flag.
-
-## Cache
-
-Raw JSON answers are cached on disk and reused for `cache_ttl_hours` (12 by
-default). `cache_dir` chooses where:
-
-```python
-from pyfred import DEFAULT_CACHE_DIR, FredClient
-
-FredClient()  # default: ~/.cache/pyfred
-FredClient(cache_dir=DEFAULT_CACHE_DIR)  # the same, spelled out
-FredClient(cache_dir="my_cache")  # a directory of your choice
-FredClient(cache_dir=None)  # no on-disk cache
-```
-
-The default directory is resolved when the client is built. The CLI always
-caches in the default directory.
-
-FRED's terms prohibit storing, caching or archiving FRED content (see the
-README's "Data and terms" section). The cache is on by default; pass `cache_dir=None` to turn
-it off.
 
 ## Request limits
 
@@ -271,7 +250,7 @@ before it answers 429, and may block a key that keeps exceeding it. The
 
 The client enforces the stricter of the two: one request every 2 seconds
 (`pyfred.RATE_LIMIT`). Every network request waits its turn, including each
-page of a listing and each retry; cache hits do not wait. All clients in one
+page of a listing and each retry. All clients in one
 process share this budget. Separate processes do not coordinate, and FRED
 counts per key, so two processes with one key can exceed the limit together.
 
@@ -316,7 +295,7 @@ command prints a one-line `Error: ...` and exits with code 1.
 ## Logging
 
 The library logs to the `pyfred` logger and stays silent until you attach a
-handler. Requests (without the key), cache hits, throttle sleeps and each
+handler. Requests (without the key), throttle sleeps and each
 page go out at `DEBUG`; retries after a 429/5xx answer at `WARNING`; one
 summary line per fetch, search, export or incremental update at `INFO`.
 
@@ -386,8 +365,8 @@ through the [FRED API](https://fred.stlouisfed.org/docs/api/fred/), under the
 
 - The terms prohibit storing, caching or archiving any portion of FRED
   content, and incorporating it in any other database or compilation. This
-  package's disk cache (on by default), `update_csv`, `to_parquet` and the
-  `--out` files all store FRED content: use them for your own transient work
+  package keeps nothing on disk by itself, but `update_csv`, `to_parquet` and
+  the `--out` files store FRED content: use them for your own transient work
   only. You are responsible for complying with the terms.
 - Series whose notes contain the word "Copyright" are owned by third parties.
   Using them beyond what the terms allow needs the data owner's permission;

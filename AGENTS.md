@@ -13,7 +13,8 @@ releases and tags. The import package is `pyfred`. It mirrors the design of
 [`eia-api`](https://github.com/hmorao95/eia-api): one client class
 (`FredClient`), typed pandas DataFrames with an opt-in tidy shape and polars
 output, automatic paging, CSV/Excel/Parquet/JSON export, incremental CSV
-updates, an on-disk cache and a python-fire CLI.
+updates and a python-fire CLI. There is no response cache: every call goes
+to the API (FRED's terms prohibit storing its content); do not add one.
 
 Layout:
 
@@ -28,8 +29,7 @@ Layout:
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
 pinned by git tag in `pyproject.toml`: the package logger, secret redaction,
-the CLI log handlers and the `main()` runner, the `DEFAULT_CACHE_DIR` sentinel
-and the disk cache, retries and the throttle, the User-Agent, period parsing,
+the CLI log handlers and the `main()` runner, retries and the throttle, the User-Agent, period parsing,
 the tidy frame and polars conversion, the incremental helpers
 (`read_existing`, `select_new`, `upsert`), the file writer and the Fire
 helpers. Fix shared bugs there, release a tag, then bump the pin here.
@@ -183,27 +183,24 @@ Keep live exploration small and polite: a few requests, one at a time.
 - **Typing**: `mypy --strict` and `ty` must pass; annotate everything.
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff `EM`).
 - **HTTP**: every request goes through the single `FredClient._request` choke
-  point, which adds the key and `file_type`, handles caching, retries and
-  FRED error messages. Tests mock that method (or put a fake session
+  point, which adds the key and `file_type`, handles retries and FRED
+  error messages. Tests mock that method (or put a fake session
   underneath); never hit the network in the default test run.
 - **Secrets**: the API key travels as the `api_key` query parameter. It is
-  added only to the parameters handed to the session: log lines, the cache
-  key and error messages are built without it. `RedactFilter(["api_key"])`
+  added only to the parameters handed to the session: log lines and error
+  messages are built without it. `RedactFilter(["api_key"])`
   on the package and HTTP loggers masks it as a safety net; error answers
   are redacted, and transport errors are re-raised (same type) with the key
   masked and `from None`, so the original message never reaches a
   traceback. The CLI reads it only from `FRED_API_KEY`. Tests cover each of
   these; keep them.
-- **Cache**: `cache_dir` defaults to the `DEFAULT_CACHE_DIR` sentinel, which
-  the constructor resolves to `~/.cache/pyfred`; `cache_dir=None` (or `""`)
-  means no on-disk cache. Never resolve the home directory at import.
 - **Imports**: this package never imports fire directly; wrapkit's CLI helpers
   import it lazily.
 
 ## Tests
 
-- `tests/conftest.py` points `Path.home` at a temporary directory for every
-  test (autouse `fake_home`), so no test touches the real `~/.cache`.
+- `tests/conftest.py` records the throttle's sleeps instead of sleeping
+  (autouse `sleeps`), with a fresh throttle history for every test.
 - An autouse fixture sets `FRED_API_KEY` to a fake key for every test except
   the live one.
 - Feed the fake FRED service in `tests/test_pyfred.py` (`FakeFred.request`,
