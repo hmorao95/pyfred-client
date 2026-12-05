@@ -47,17 +47,10 @@ uv sync
 uv run fred-api --help
 ```
 
-`.python-version` pins the local environment to Python 3.12, the oldest version
-that reads `.pth` files as UTF-8. On Windows, 3.10 and 3.11 read them in the
-ANSI code page, so the editable install breaks when the clone's path has
-non-ASCII characters and `import pyfred` fails. The supported floor is still
-3.10: CI runs the checks there by setting `UV_PYTHON` for the job. Keep that
+`.python-version` pins the local environment to Python 3.12, the supported
+floor. CI runs the checks there by setting `UV_PYTHON` for the job. Keep that
 variable. A `--python` flag on `uv sync` alone does not hold, because the next
 `uv run` reads `.python-version` and rebuilds `.venv` on 3.12.
-
-To test 3.10 or 3.11 locally, use a separate environment with `src` on the
-path, e.g.
-`UV_PROJECT_ENVIRONMENT=$LOCALAPPDATA/Temp/fred-api310 PYTHONPATH=src uv run -p 3.10 pytest`.
 
 The API needs a key (free, from <https://fredaccount.stlouisfed.org/apikeys>)
 in the `FRED_API_KEY` environment variable; the test suite does not need one
@@ -81,19 +74,14 @@ uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
 ```
 
 `uv run pytest` also enforces test coverage >= 95% (`fail_under` in
-`[tool.coverage.report]`). CI runs the checks on Python 3.10 and the docs
-build on 3.12.
+`[tool.coverage.report]`). CI runs the checks and the docs build on
+Python 3.12.
 
 `uv run pytest -m live` runs one smoke test against the real API; it needs
 `FRED_API_KEY` and skips without it. CI does not run it.
 
 Do not weaken the gate to make it pass. Fix the code, or if a rule is genuinely
 wrong for a case, add a narrowly-scoped ignore with a comment explaining why.
-
-On Windows with Python 3.10, an editable install breaks on the non-ASCII
-character in the project path; test 3.10 in a separate environment with
-`PYTHONPATH=src`, e.g.
-`UV_PROJECT_ENVIRONMENT=$LOCALAPPDATA/Temp/fred-api310 PYTHONPATH=src uv run -p 3.10 pytest`.
 
 ## The API, as found
 
