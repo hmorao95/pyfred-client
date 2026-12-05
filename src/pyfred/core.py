@@ -68,7 +68,14 @@ from wrapkit.cache import DEFAULT_CACHE_DIR, DiskCache, resolve_cache_dir
 from wrapkit.cli import as_text, resolve_out, run, set_parse_fns
 from wrapkit.frames import as_polars as _to_polars
 from wrapkit.frames import period_end, period_start, tidy_frame
-from wrapkit.http import RetryPolicy, Throttle, get_with_retries, user_agent
+from wrapkit.http import (
+    RateLimit,
+    RateLimitError,
+    RetryPolicy,
+    Throttle,
+    get_with_retries,
+    user_agent,
+)
 from wrapkit.incremental import read_existing, select_new, upsert
 from wrapkit.io import write_frame
 from wrapkit.log import RedactFilter, configure_logging, loggable, package_logger
@@ -91,8 +98,10 @@ __all__ = [
     "KEY_ENV",
     "LATEST",
     "OUTPUT_TYPES",
+    "RATE_LIMIT",
     "UNITS",
     "FredClient",
+    "RateLimitError",
     "main",
 ]
 
@@ -167,6 +176,54 @@ _USER_AGENT = user_agent("fred-api", "0.1", "https://github.com/hmorao95/fred-ap
 
 # The query parameter that carries the key.
 _KEY_PARAM = "api_key"
+
+#: FRED's request limit: 120 requests a minute per key (``errors.html``) and
+#: ``Crawl-delay: 2`` in the robots.txt of the API host, so one request every
+#: 2 seconds. Every network request waits on a throttle built from it.
+RATE_LIMIT = RateLimit(
+    requests_per_second=0.5,
+    per_minute=120,
+    source=(
+        "https://fred.stlouisfed.org/docs/api/fred/errors.html (120 requests "
+        "a minute) and https://api.stlouisfed.org/robots.txt (Crawl-delay: 2), "
+        "read 2026-12-05"
+    ),
+)
+
+# Throttle key: every client in the process shares one budget for this host.
+_RATE_KEY = "api.stlouisfed.org"
+
+# FRED counts its limit per minute and sends no Retry-After, so a 429 is only
+# retried once a whole minute has passed.
+_RATE_WINDOW = 60.0
+
+
+class _FredRetryPolicy(RetryPolicy):
+    """A :class:`RetryPolicy` that waits out FRED's one-minute window on a 429."""
+
+    def wait(
+        self, attempt: int, status: int | None = None, retry_after: str | None = None
+    ) -> float:
+        """
+        Return how long to wait after failed attempt ``attempt``.
+
+        A 429 waits at least :data:`_RATE_WINDOW` seconds, so the retry falls
+        in a fresh window; other failures back off as usual.
+
+        Args:
+            attempt (int): The attempt that just failed, starting at 1.
+            status (int | None): Its HTTP status, or ``None`` for a transport
+                error.
+            retry_after (str | None): Its ``Retry-After`` header, if any.
+
+        Returns:
+            float: Seconds to wait.
+        """
+        wait = super().wait(attempt, status, retry_after)
+        if status == 429:  # ruff: ignore[magic-value-comparison] - HTTP Too Many Requests
+            return max(wait, _RATE_WINDOW)
+        return wait
+
 
 # Page sizes: the documented maximum ``limit`` of each kind of list.
 _OBSERVATION_PAGE = 100_000
@@ -721,11 +778,13 @@ class FredClient:
             on-disk caching.
         cache_ttl_hours (float): How long a cached answer stays fresh.
         timeout (float): Per-request timeout in seconds.
-        requests_per_second (float | None): Client-side throttle for network
-            requests (cache hits are never throttled); ``None`` disables it.
-            FRED allows 120 requests a minute per key.
+        requests_per_second (float | None): Rate of network requests (cache
+            hits never wait). ``None`` (the default) or ``0`` means
+            :data:`RATE_LIMIT`, one request every 2 seconds; a slower rate is
+            allowed, a faster one raises ``RateLimitError``. The throttle
+            cannot be turned off.
         max_retries (int): Retries after a 429/5xx answer or a dropped
-            connection, with exponential back-off.
+            connection, with exponential back-off; a 429 waits a full minute.
         session (requests.Session | None): Optional pre-configured session.
     """
 
@@ -735,7 +794,7 @@ class FredClient:
         cache_dir: CacheDir = DEFAULT_CACHE_DIR,
         cache_ttl_hours: float = 12.0,
         timeout: float = 60.0,
-        requests_per_second: float | None = 1.5,
+        requests_per_second: float | None = None,
         max_retries: int = 4,
         session: requests.Session | None = None,
     ) -> None:
@@ -750,12 +809,15 @@ class FredClient:
                 disable disk caching.
             cache_ttl_hours (float): Freshness window for cached answers.
             timeout (float): Per-request timeout in seconds.
-            requests_per_second (float | None): Network-request throttle.
+            requests_per_second (float | None): Network-request rate, at most
+                :data:`RATE_LIMIT`; ``None`` or ``0`` for the limit's rate.
             max_retries (int): Retries for 429/5xx answers and transport errors.
             session (requests.Session | None): Optional pre-built HTTP session.
 
         Raises:
-            ValueError: If no API key is given or set in ``FRED_API_KEY``.
+            ValueError: If no API key is given or set in ``FRED_API_KEY``
+                (and ``RateLimitError``, a ``ValueError``, if
+                ``requests_per_second`` is faster than :data:`RATE_LIMIT`).
         """
         key = (api_key if api_key is not None else os.environ.get(KEY_ENV, "")).strip()
         if not key:
@@ -777,12 +839,15 @@ class FredClient:
             logger=_log,
         )
         self.timeout = timeout
-        self._policy = RetryPolicy(max_retries=max_retries)
+        self._policy = _FredRetryPolicy(max_retries=max_retries)
         if session is None:
             session = requests.Session()
             session.headers["User-Agent"] = _USER_AGENT
         self.session = session
-        self._throttle = Throttle(requests_per_second, _log)
+        # Shared by every client in the process: one budget per host.
+        self._throttle = Throttle(
+            requests_per_second, _log, limit=RATE_LIMIT, key=_RATE_KEY
+        )
         # Per-process memo of series metadata, for the tidy units.
         self._meta: dict[str, dict[str, Any]] = {}
 

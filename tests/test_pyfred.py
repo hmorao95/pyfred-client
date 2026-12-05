@@ -25,7 +25,16 @@ import polars as pl
 import pytest
 import requests
 
-from pyfred import EARLIEST, KEY_ENV, LATEST, UNITS, FredClient, core
+from pyfred import (
+    EARLIEST,
+    KEY_ENV,
+    LATEST,
+    RATE_LIMIT,
+    UNITS,
+    FredClient,
+    RateLimitError,
+    core,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -627,7 +636,7 @@ class FakeSession:
 def _session_client(
     session: FakeSession, tmp_path: Path | None = None, **kwargs: Any
 ) -> FredClient:
-    """Build a client on a fake session, without throttling."""
+    """Build a client on a fake session, at the default rate (sleeps are faked)."""
     return FredClient(
         cache_dir=tmp_path,
         requests_per_second=None,
@@ -760,6 +769,112 @@ def test_retries_on_server_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     fred = _session_client(session, max_retries=2)
     assert fred._request("series") == {"ok": 1}
     assert len(session.calls) == 2
+
+
+# --------------------------------------------------------------------------- #
+# Request limit
+# --------------------------------------------------------------------------- #
+def test_rate_limit_is_freds() -> None:
+    """120 a minute and Crawl-delay 2: one request every 2 seconds."""
+    assert RATE_LIMIT.per_minute == 120
+    assert RATE_LIMIT.requests_per_second == pytest.approx(0.5)
+    assert RATE_LIMIT.interval == pytest.approx(2.0)
+    assert "errors.html" in RATE_LIMIT.source
+    assert "Crawl-delay: 2" in RATE_LIMIT.source
+
+
+def test_default_rate_is_the_limit() -> None:
+    """The default throttle is the limit itself, shared per host."""
+    fred = FredClient(cache_dir=None)
+    assert fred._throttle.limit is RATE_LIMIT
+    assert fred._throttle.interval == RATE_LIMIT.interval
+
+
+@pytest.mark.parametrize("rate", [None, 0])
+def test_throttle_cannot_be_disabled(rate: float | None) -> None:
+    """``None`` and ``0`` mean the limit's rate, not no throttle."""
+    assert FredClient(
+        cache_dir=None, requests_per_second=rate
+    )._throttle.interval == pytest.approx(2.0)
+
+
+def test_slower_rate_allowed_faster_rate_raises() -> None:
+    """A slower rate is kept; a faster one (the old default 1.5) is refused."""
+    assert FredClient(
+        cache_dir=None, requests_per_second=0.25
+    )._throttle.interval == pytest.approx(4.0)
+    with pytest.raises(RateLimitError, match="exceeds the provider's limit"):
+        FredClient(cache_dir=None, requests_per_second=1.5)
+    with pytest.raises(ValueError, match="120 requests"):
+        FredClient(cache_dir=None, requests_per_second=0.6)
+
+
+def test_every_request_waits_but_cache_hits_do_not(
+    sleeps: list[float], tmp_path: Path
+) -> None:
+    """Each request after the first waits its turn; a cached answer does not."""
+    session = FakeSession(*(FakeResponse(200, {"n": n}) for n in range(3)))
+    fred = _session_client(session, tmp_path)
+    for n in range(3):
+        assert fred._request("series", [("series_id", f"S{n}")]) == {"n": n}
+    assert len(sleeps) == 2
+    assert all(1.9 < s <= 2.0 for s in sleeps)
+    assert fred._request("series", [("series_id", "S0")]) == {"n": 0}
+    assert len(sleeps) == 2
+    assert len(session.calls) == 3
+
+
+def test_pages_wait_their_turn(sleeps: list[float]) -> None:
+    """Every page of a paged listing passes the throttle."""
+    session = FakeSession(
+        FakeResponse(200, {"count": 5, "seriess": [{"id": "A"}, {"id": "B"}]}),
+        FakeResponse(200, {"count": 5, "seriess": [{"id": "C"}, {"id": "D"}]}),
+        FakeResponse(200, {"count": 5, "seriess": [{"id": "E"}]}),
+    )
+    fred = _session_client(session)
+    items = fred._paged("series/search", [("search_text", "x")], "seriess", 2)
+    assert [item["id"] for item in items] == ["A", "B", "C", "D", "E"]
+    assert len(session.calls) == 3
+    assert len(sleeps) == 2
+    assert all(s > 1.9 for s in sleeps)
+
+
+def test_clients_share_one_budget(sleeps: list[float]) -> None:
+    """A second client's first request waits on the first client's request."""
+    first = _session_client(FakeSession(FakeResponse(200, {"ok": 1})))
+    second = _session_client(FakeSession(FakeResponse(200, {"ok": 2})))
+    first._request("series")
+    second._request("series")
+    assert len(sleeps) == 1
+    assert sleeps[0] > 1.9
+
+
+def test_retries_wait_on_the_throttle(sleeps: list[float]) -> None:
+    """A retry backs off, then still waits its turn at the throttle."""
+    session = FakeSession(
+        FakeResponse(503, {"error_code": 503, "error_message": "busy"}),
+        FakeResponse(200, {"ok": 1}),
+    )
+    fred = _session_client(session, max_retries=1)
+    assert fred._request("series") == {"ok": 1}
+    backoff, turn = sleeps
+    assert backoff < 2.0
+    assert 1.9 < turn <= 2.0
+
+
+def test_a_429_waits_a_full_minute(sleeps: list[float]) -> None:
+    """FRED sends no Retry-After; a 429 is retried only in a fresh minute."""
+    session = FakeSession(
+        FakeResponse(429, {"error_code": 429, "error_message": "Too Many Requests."}),
+        FakeResponse(200, {"ok": 1}),
+    )
+    fred = _session_client(session, max_retries=1)
+    assert fred._request("series") == {"ok": 1}
+    assert sleeps[0] == pytest.approx(60.0)
+    policy = core._FredRetryPolicy()
+    assert policy.wait(4, 429) == pytest.approx(60.0)
+    assert policy.wait(1, 429, "90") == pytest.approx(90.0)
+    assert policy.wait(1, 503) < 2.0
 
 
 # --------------------------------------------------------------------------- #

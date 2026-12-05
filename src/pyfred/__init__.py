@@ -33,8 +33,10 @@ from pyfred.core import (
     KEY_ENV,
     LATEST,
     OUTPUT_TYPES,
+    RATE_LIMIT,
     UNITS,
     FredClient,
+    RateLimitError,
     main,
 )
 
@@ -47,7 +49,9 @@ __all__ = [
     "KEY_ENV",
     "LATEST",
     "OUTPUT_TYPES",
+    "RATE_LIMIT",
     "UNITS",
     "FredClient",
+    "RateLimitError",
     "main",
 ]

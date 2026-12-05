@@ -31,8 +31,8 @@ first release. This wrapper handles the API's habits for you:
   FRED's categories, releases and tags; calls any other endpoint raw.
 - Returns polars on request, exports to CSV/Excel/Parquet/JSON and keeps a
   CSV current with incremental upserts.
-- Caches raw JSON answers on disk (12 h), throttles requests below FRED's
-  limit and retries throttled or failed calls.
+- Caches raw JSON answers on disk (12 h), keeps to FRED's request limit
+  (one request every 2 seconds) and retries throttled or failed calls.
 
 The API needs a free API key, which is treated as a secret throughout.
 
@@ -258,12 +258,26 @@ FredClient(cache_dir=None)  # no on-disk cache
 The default directory is resolved when the client is built. The CLI always
 caches in the default directory.
 
-## Requests and limits
+## Request limits
 
-FRED allows 120 requests a minute per key and may block a key that keeps
-exceeding it. Requests go out one at a time, at most 1.5 per second by
-default (`requests_per_second`). A 429, 500, 502, 503 or 504 answer or a
-dropped connection is retried with exponential back-off (`max_retries`).
+FRED allows [120 requests a minute per key](https://fred.stlouisfed.org/docs/api/fred/errors.html)
+before it answers 429, and may block a key that keeps exceeding it. The
+[robots.txt](https://api.stlouisfed.org/robots.txt) of the API host sets
+`Crawl-delay: 2`. Both read 5 December 2026.
+
+The client enforces the stricter of the two: one request every 2 seconds
+(`pyfred.RATE_LIMIT`). Every network request waits its turn, including each
+page of a listing and each retry; cache hits do not wait. All clients in one
+process share this budget. Separate processes do not coordinate, and FRED
+counts per key, so two processes with one key can exceed the limit together.
+
+To go slower, pass a lower `requests_per_second` (e.g. `0.2`). `None` or `0`
+means the limit's rate; the throttle cannot be turned off, and a faster rate
+raises `pyfred.RateLimitError` when the client is built.
+
+A 500, 502, 503 or 504 answer or a dropped connection is retried with
+exponential back-off (`max_retries`). FRED sends no `Retry-After`, so a 429
+is retried only after a full minute, when a new window has begun.
 Pages are as large as each endpoint allows: 100,000 observations, 10,000
 vintage dates, 1,000 series, releases or tags.
 
