@@ -26,7 +26,10 @@ This module hides that behind a small, typed client. :class:`FredClient`:
   * calls any other endpoint (:meth:`~FredClient.raw`), writes CSV/Excel/
     Parquet/JSON and keeps a CSV current with incremental upserts
     (:meth:`~FredClient.update_csv`),
-  * caches raw JSON answers on disk so repeat calls are cheap.
+  * caches raw JSON answers on disk when asked to (``cache_dir=...``). The
+    cache is off by default: FRED's terms of use prohibit storing, caching or
+    archiving FRED content, so turning it on is the user's choice and
+    responsibility.
 
 The API key is a secret that travels in the query string: it is never logged,
 never part of a cache file name and never quoted in an error message.
@@ -763,8 +766,8 @@ class FredClient:
 
     One instance describes, searches and browses series and reads their
     observations (current or as of past vintages) into typed DataFrames,
-    paging for you. Network access, retries, the API key and on-disk
-    response caching are handled internally.
+    paging for you. Network access, retries and the API key are handled
+    internally; an on-disk response cache is available but off by default.
 
     Args:
         api_key (str | None): FRED API key (free, from
@@ -773,9 +776,12 @@ class FredClient:
             parameter, never logged, never part of a cache file name and
             never quoted in an error.
         cache_dir (str | Path | None): Directory for cached JSON answers.
-            Defaults to :data:`DEFAULT_CACHE_DIR`, i.e. ``~/.cache/pyfred``
-            (resolved when the client is built). ``None`` (or ``""``) disables
-            on-disk caching.
+            Defaults to ``None``: no on-disk cache. FRED's terms of use
+            (https://fred.stlouisfed.org/legal) prohibit storing, caching or
+            archiving FRED content; enabling the cache is the user's
+            responsibility under those terms. Pass a directory, or
+            :data:`DEFAULT_CACHE_DIR` for ``~/.cache/pyfred`` (resolved when
+            the client is built), to turn it on.
         cache_ttl_hours (float): How long a cached answer stays fresh.
         timeout (float): Per-request timeout in seconds.
         requests_per_second (float | None): Rate of network requests (cache
@@ -791,7 +797,7 @@ class FredClient:
     def __init__(
         self,
         api_key: str | None = None,
-        cache_dir: CacheDir = DEFAULT_CACHE_DIR,
+        cache_dir: CacheDir = None,
         cache_ttl_hours: float = 12.0,
         timeout: float = 60.0,
         requests_per_second: float | None = None,
@@ -804,9 +810,10 @@ class FredClient:
         Args:
             api_key (str | None): FRED API key; the ``FRED_API_KEY``
                 environment variable when ``None``.
-            cache_dir (str | Path | None): Where to cache answers; omit it (or
-                pass :data:`DEFAULT_CACHE_DIR`) for the default, ``None`` to
-                disable disk caching.
+            cache_dir (str | Path | None): Where to cache answers; ``None``
+                (the default) or ``""`` for no disk cache,
+                :data:`DEFAULT_CACHE_DIR` for ``~/.cache/pyfred``. Caching
+                FRED content is the user's responsibility under FRED's terms.
             cache_ttl_hours (float): Freshness window for cached answers.
             timeout (float): Per-request timeout in seconds.
             requests_per_second (float | None): Network-request rate, at most
@@ -1871,12 +1878,18 @@ class _Cli:
     series ids, vintage dates or tags are separated by ``,`` or ``;``.
 
     The constructor's parameters become global flags, accepted with any
-    command: ``--log-level`` and ``--log-file``. The API key is read from the
+    command: ``--log-level``, ``--log-file`` and ``--cache-dir`` (no disk
+    cache unless given). The API key is read from the
     ``FRED_API_KEY`` environment variable, never from a flag (flags end up in
     shell histories and process listings).
     """
 
-    def __init__(self, log_level: str = "WARNING", log_file: str | None = None) -> None:
+    def __init__(
+        self,
+        log_level: str = "WARNING",
+        log_file: str | None = None,
+        cache_dir: str | None = None,
+    ) -> None:
         """
         Set up CLI logging and a default :class:`FredClient`.
 
@@ -1888,6 +1901,10 @@ class _Cli:
                 stderr, so command output on stdout stays clean.
             log_file (str | None): Append a full DEBUG log with timestamps to
                 this file. A bare filename is written into ``outputs/``.
+            cache_dir (str | None): Cache raw answers in this directory. By
+                default nothing is cached on disk; FRED's terms prohibit
+                caching its content, so using this is the user's
+                responsibility.
         """
         configure_logging(
             _log,
@@ -1895,7 +1912,7 @@ class _Cli:
             resolve_out(log_file) if log_file else None,
             flag=_CLI_HANDLER_FLAG,
         )
-        self._fred = FredClient()
+        self._fred = FredClient(cache_dir=cache_dir or None)
 
     @staticmethod
     def _show(frame: pd.DataFrame, out: str | None) -> str:

@@ -1,11 +1,11 @@
 """
 Shared pytest fixtures.
 
-The default ``cache_dir`` resolves to ``Path.home() / ".cache" / "pyfred"``
-when a client is built, so any test that builds a client (or the CLI) without
-an explicit cache directory would write to the real home directory. The
-autouse fixture below points ``Path.home`` at a fresh temporary directory for
-every test, so no test can create or touch the real cache.
+The cache is off by default, but ``DEFAULT_CACHE_DIR`` resolves to
+``Path.home() / ".cache" / "pyfred"`` when a client is built, so a test that
+opts into it would write to the real home directory. The autouse fixture
+below points ``Path.home`` at a fresh temporary directory for every test, so
+no test can create or touch the real cache.
 """
 
 from __future__ import annotations

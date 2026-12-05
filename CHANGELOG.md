@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- **Behaviour change: the disk cache is off by default.** FRED's terms of
+  use (https://fred.stlouisfed.org/legal) prohibit storing, caching or
+  archiving FRED content, so `FredClient()` no longer caches in
+  `~/.cache/pyfred`: `cache_dir` now defaults to `None`. Pass a directory, or
+  `pyfred.DEFAULT_CACHE_DIR` for the old location, to turn it on; doing so is
+  the user's responsibility under FRED's terms. The CLI no longer caches
+  either; the new global flag `--cache-dir DIR` turns the cache on. Repeat
+  calls now reach the API each time (at one request every 2 seconds).
+  `update_csv` and `to_parquet` are unchanged.
 - FRED's request limit is enforced strictly. `pyfred.RATE_LIMIT` states it:
   120 requests a minute per key
   ([errors](https://fred.stlouisfed.org/docs/api/fred/errors.html)) and

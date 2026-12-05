@@ -13,7 +13,8 @@ releases and tags. The import package is `pyfred`. It mirrors the design of
 [`eia-api`](https://github.com/hmorao95/eia-api): one client class
 (`FredClient`), typed pandas DataFrames with an opt-in tidy shape and polars
 output, automatic paging, CSV/Excel/Parquet/JSON export, incremental CSV
-updates, an on-disk cache and a python-fire CLI.
+updates, an opt-in on-disk cache (off by default, per FRED's terms) and a
+python-fire CLI.
 
 Layout:
 
@@ -194,9 +195,11 @@ Keep live exploration small and polite: a few requests, one at a time.
   masked and `from None`, so the original message never reaches a
   traceback. The CLI reads it only from `FRED_API_KEY`. Tests cover each of
   these; keep them.
-- **Cache**: `cache_dir` defaults to the `DEFAULT_CACHE_DIR` sentinel, which
-  the constructor resolves to `~/.cache/pyfred`; `cache_dir=None` (or `""`)
-  means no on-disk cache. Never resolve the home directory at import.
+- **Cache**: off by default (`cache_dir=None`), because FRED's terms
+  prohibit storing, caching or archiving FRED content; do not turn it back on
+  by default. Users opt in with a directory or the `DEFAULT_CACHE_DIR`
+  sentinel, which the constructor resolves to `~/.cache/pyfred`; the CLI with
+  `--cache-dir`. Never resolve the home directory at import.
 - **Imports**: this package never imports fire directly; wrapkit's CLI helpers
   import it lazily.
 

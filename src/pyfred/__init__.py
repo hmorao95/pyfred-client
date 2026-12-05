@@ -17,8 +17,9 @@ Exports:
     LATEST: The latest real-time day (``9999-12-31``, "still current").
     BASE_URL: Root of the FRED API.
     KEY_ENV: The environment variable read for the API key.
-    DEFAULT_CACHE_DIR: Default ``cache_dir`` (``~/.cache/pyfred``); pass
-        ``cache_dir=None`` instead to turn the on-disk cache off.
+    DEFAULT_CACHE_DIR: Pass as ``cache_dir`` to cache in ``~/.cache/pyfred``
+        (the cache is off by default; FRED's terms prohibit caching its
+        content, so turning it on is the user's responsibility).
     main: Entry point for the ``python-fire`` command-line interface.
 """
 

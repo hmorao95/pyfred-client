@@ -31,8 +31,9 @@ first release. This wrapper handles the API's habits for you:
   FRED's categories, releases and tags; calls any other endpoint raw.
 - Returns polars on request, exports to CSV/Excel/Parquet/JSON and keeps a
   CSV current with incremental upserts.
-- Caches raw JSON answers on disk (12 h), keeps to FRED's request limit
-  (one request every 2 seconds) and retries throttled or failed calls.
+- Keeps to FRED's request limit (one request every 2 seconds) and retries
+  throttled or failed calls. An on-disk cache of raw answers is available
+  but off by default (see "Cache").
 
 The API needs a free API key, which is treated as a secret throughout.
 
@@ -236,31 +237,34 @@ one the client stops at once with an error that says where to get it.
 
 The key travels as a query parameter, so it is handled as a secret: log lines
 are built without it, and the package and HTTP loggers (urllib3 logs full
-URLs) mask it should it ever appear; it is not part of any cache key or cache
-file name (two keys share one cache); it is never written to an output file;
+URLs) mask it should it ever appear; if you turn the cache on, it is not
+part of any cache key or cache file name (two keys share one cache); it is never written to an output file;
 error answers and transport errors are re-raised with it masked. The CLI
 reads it only from the environment, never from a flag.
 
 ## Cache
 
-Raw JSON answers are cached on disk and reused for `cache_ttl_hours` (12 by
-default). `cache_dir` chooses where:
+Nothing is cached on disk by default. FRED's terms prohibit storing, caching
+or archiving FRED content (see "Data and terms"), so the cache is opt-in:
+turning it on is your choice and your responsibility under those terms.
+
+When a `cache_dir` is given, raw JSON answers are cached there and reused for
+`cache_ttl_hours` (12 by default):
 
 ```python
 from pyfred import DEFAULT_CACHE_DIR, FredClient
 
-FredClient()  # default: ~/.cache/pyfred
-FredClient(cache_dir=DEFAULT_CACHE_DIR)  # the same, spelled out
-FredClient(cache_dir="my_cache")  # a directory of your choice
-FredClient(cache_dir=None)  # no on-disk cache
+FredClient()  # default: no on-disk cache
+FredClient(cache_dir=None)  # the same, spelled out
+FredClient(cache_dir=DEFAULT_CACHE_DIR)  # cache in ~/.cache/pyfred
+FredClient(cache_dir="my_cache")  # cache in a directory of your choice
 ```
 
-The default directory is resolved when the client is built. The CLI always
-caches in the default directory.
+`DEFAULT_CACHE_DIR` is resolved when the client is built. The CLI caches
+nothing unless given `--cache-dir DIR`.
 
-FRED's terms prohibit storing, caching or archiving FRED content (see the
-README's "Data and terms" section). The cache is on by default; pass `cache_dir=None` to turn
-it off.
+Versions up to 0.1.4 cached in `~/.cache/pyfred` by default; delete that
+directory if you do not want to keep what they stored.
 
 ## Request limits
 
@@ -327,7 +331,8 @@ logging.basicConfig(format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("pyfred").setLevel(logging.INFO)
 ```
 
-On the command line, two flags work with any command (before or after it):
+On the command line, `--log-level`, `--log-file` and `--cache-dir` (see
+"Cache") work with any command (before or after it):
 
 ```bash
 # Colored log lines on stderr; stdout keeps only the command's output
@@ -385,10 +390,12 @@ through the [FRED API](https://fred.stlouisfed.org/docs/api/fred/), under the
 2026):
 
 - The terms prohibit storing, caching or archiving any portion of FRED
-  content, and incorporating it in any other database or compilation. This
-  package's disk cache (on by default), `update_csv`, `to_parquet` and the
-  `--out` files all store FRED content: use them for your own transient work
-  only. You are responsible for complying with the terms.
+  content, and incorporating it in any other database or compilation. For
+  that reason this package's disk cache is off by default; turning it on
+  (`cache_dir=...`, `--cache-dir`) is your responsibility under those terms.
+  `update_csv`, `to_parquet` and the `--out` files also store FRED content:
+  use them for your own transient work only. You are responsible for
+  complying with the terms.
 - Series whose notes contain the word "Copyright" are owned by third parties.
   Using them beyond what the terms allow needs the data owner's permission;
   the St. Louis Fed cannot give it.

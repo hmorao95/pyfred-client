@@ -26,6 +26,7 @@ import pytest
 import requests
 
 from pyfred import (
+    DEFAULT_CACHE_DIR,
     EARLIEST,
     KEY_ENV,
     LATEST,
@@ -668,9 +669,12 @@ def test_request_sends_key_and_caches_without_it(tmp_path: Path) -> None:
 
 
 def test_default_session_and_cache_dir(fake_home: Path) -> None:
-    """Default session, cache directory and a repr without the key."""
+    """Default session, no cache by default and a repr without the key."""
     fred = FredClient()
-    assert fred.cache_dir == fake_home / ".cache" / "pyfred"
+    assert fred.cache_dir is None
+    assert FredClient(cache_dir=DEFAULT_CACHE_DIR).cache_dir == (
+        fake_home / ".cache" / "pyfred"
+    )
     assert "fred-api" in str(fred.session.headers["User-Agent"])
     assert repr(fred).endswith("api_key=set)")
     assert FAKE_KEY not in repr(fred)
@@ -996,8 +1000,36 @@ def test_update_csv_empty_files(client: FredClient, tmp_path: Path) -> None:
 def cli(client: FredClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     """The CLI class, building the fake-backed client, run from ``tmp_path``."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(core, "FredClient", lambda: client)
+    monkeypatch.setattr(core, "FredClient", lambda **_kwargs: client)
     return core._Cli
+
+
+def test_cli_caches_only_when_asked(
+    monkeypatch: pytest.MonkeyPatch, fake_home: Path, tmp_path: Path
+) -> None:
+    """The CLI writes no cache by default; ``--cache-dir`` turns it on."""
+    session = FakeSession(
+        FakeResponse(200, {"seriess": []}), FakeResponse(200, {"seriess": []})
+    )
+    built: list[FredClient] = []
+
+    def build(cache_dir: str | None = None) -> FredClient:
+        fred = _session_client(session, Path(cache_dir) if cache_dir else None)
+        built.append(fred)
+        return fred
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(core, "FredClient", build)
+    fire.Fire(core._Cli, command=["raw", "series", "--series-id", "GDP"])
+    assert built[-1].cache_dir is None
+    assert not any(fake_home.rglob("*"))
+    cache = tmp_path / "cache"
+    fire.Fire(
+        core._Cli,
+        command=["raw", "series", "--series-id", "GDP", "--cache-dir", str(cache)],
+    )
+    assert built[-1].cache_dir == cache
+    assert len(list(cache.iterdir())) == 1
 
 
 def test_cli_browsing(cli: Any, fake: FakeFred) -> None:
