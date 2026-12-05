@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   counts its limit per minute, so an earlier retry would fall in the same
   window.
 - wrapkit is now pinned at
-  [v0.3.0](https://github.com/hmorao95/wrapkit/releases/tag/v0.3.0) (was
+  [v0.3.1](https://github.com/hmorao95/wrapkit/releases/tag/v0.3.1) (was
   v0.2.10), for its `RateLimit` and the shared throttle that enforces it.
 
 ## [0.1.4] - 2026-12-01
