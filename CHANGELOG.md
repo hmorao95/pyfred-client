@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- FRED's request limit is enforced strictly. `pyfred.RATE_LIMIT` states it:
+  120 requests a minute per key
+  ([errors](https://fred.stlouisfed.org/docs/api/fred/errors.html)) and
+  `Crawl-delay: 2` in the API host's robots.txt, so one request every
+  2 seconds. The default `requests_per_second` is now `None`, the limit's
+  rate (0.5 a second; was 1.5). `None` and `0` no longer turn the throttle
+  off, and a faster rate raises the new `pyfred.RateLimitError` (a
+  `ValueError`) when the client is built. All clients in a process share
+  one budget.
+- A 429 is retried only after a full minute: FRED sends no `Retry-After` and
+  counts its limit per minute, so an earlier retry would fall in the same
+  window.
+- wrapkit is now pinned at
+  [v0.3.1](https://github.com/hmorao95/wrapkit/releases/tag/v0.3.1) (was
+  v0.2.10), for its `RateLimit` and the shared throttle that enforces it.
+
 ## [0.1.4] - 2026-12-01
 
 ### Added

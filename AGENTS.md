@@ -153,7 +153,10 @@ point says which.
 - Errors are HTTP 400, 404, 423, 429 or 500 with
   `{"error_code": ..., "error_message": ...}`. Up to 120 requests a minute
   are allowed before a 429, and persistent excess can block a key; the
-  default throttle is 1.5 requests a second.
+  API host's robots.txt sets `Crawl-delay: 2`. `RATE_LIMIT` encodes both
+  (one request every 2 seconds); the shared throttle enforces it and cannot
+  be turned off or made faster. FRED sends no `Retry-After`, so a 429 is
+  retried only after a full minute (`_FredRetryPolicy`).
 
 **Decided:**
 
