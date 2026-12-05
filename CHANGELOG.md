@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- **Breaking:** Python 3.12 is now the minimum supported version (3.10 reached
+  end of life in October 2026); 3.10 and 3.11 users keep the last release that
+  supports them (0.1.4). CI runs on 3.12.
+- Lock refreshed; soupsieve 4.x (security fixes).
+- Author contact in `pyproject.toml` and `CITATION.cff` is now the GitHub
+  noreply address.
 - FRED's request limit is enforced strictly. `pyfred.RATE_LIMIT` states it:
   120 requests a minute per key
   ([errors](https://fred.stlouisfed.org/docs/api/fred/errors.html)) and
