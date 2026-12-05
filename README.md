@@ -258,6 +258,10 @@ FredClient(cache_dir=None)  # no on-disk cache
 The default directory is resolved when the client is built. The CLI always
 caches in the default directory.
 
+FRED's terms prohibit storing, caching or archiving FRED content (see the
+README's "Data and terms" section). The cache is on by default; pass `cache_dir=None` to turn
+it off.
+
 ## Request limits
 
 FRED allows [120 requests a minute per key](https://fred.stlouisfed.org/docs/api/fred/errors.html)
@@ -370,16 +374,31 @@ Please also credit the data source: Federal Reserve Bank of St. Louis, FRED
 https://fred.stlouisfed.org/, and the original source of each series, which
 FRED names on the series' page.
 
-## Data source & license
+## Data and terms
+
+The MIT License covers this code only, not the data.
 
 Data: [FRED](https://fred.stlouisfed.org/) and
 [ALFRED](https://alfred.stlouisfed.org/), Federal Reserve Bank of St. Louis,
-through the [FRED API](https://fred.stlouisfed.org/docs/api/fred/). Use of
-the API is subject to its
-[terms of use](https://fred.stlouisfed.org/docs/api/terms_of_use.html); some
-series are copyrighted by their original sources.
+through the [FRED API](https://fred.stlouisfed.org/docs/api/fred/), under the
+[FRED terms of use](https://fred.stlouisfed.org/legal) (read 5 December
+2026):
 
-This wrapper code is released under the MIT License. It is an independent
-project and is not affiliated with or endorsed by the Federal Reserve Bank of
-St. Louis. This product uses the FRED® API but is not endorsed or certified
-by the Federal Reserve Bank of St. Louis.
+- The terms prohibit storing, caching or archiving any portion of FRED
+  content, and incorporating it in any other database or compilation. This
+  package's disk cache (on by default), `update_csv`, `to_parquet` and the
+  `--out` files all store FRED content: use them for your own transient work
+  only. You are responsible for complying with the terms.
+- Series whose notes contain the word "Copyright" are owned by third parties.
+  Using them beyond what the terms allow needs the data owner's permission;
+  the St. Louis Fed cannot give it.
+- Attribute every use: cite the original source of the data and say that it
+  was accessed through FRED (the "Cite" tab under each FRED graph gives the
+  wording).
+
+The files in `tests/fixtures/` are small answers modelled on the examples in
+the FRED API documentation (see `tests/fixtures/NOTICE.md`).
+
+This project is independent and not affiliated with or endorsed by the
+Federal Reserve Bank of St. Louis. This product uses the FRED® API but is not
+endorsed or certified by the Federal Reserve Bank of St. Louis.
