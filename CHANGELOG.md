@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- README section "Data and terms" (replaces "Data source & license"): the MIT
+  License covers the code only; FRED's terms prohibit storing, caching or
+  archiving FRED content, which the default cache, `update_csv`, `to_parquet`
+  and `--out` files do; copyrighted series need their owner's permission.
+  The "Cache" section points to it. The terms link now goes to
+  https://fred.stlouisfed.org/legal.
+- `tests/fixtures/NOTICE.md`: where the fixtures come from.
+
 ### Changed
 
 - FRED's request limit is enforced strictly. `pyfred.RATE_LIMIT` states it:
