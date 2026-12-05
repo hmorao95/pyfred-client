@@ -9,17 +9,6 @@ Client
    :undoc-members:
    :show-inheritance:
 
-Cache
------
-
-.. data:: pyfred.DEFAULT_CACHE_DIR
-
-   Default ``cache_dir``: cache in ``~/.cache/pyfred``.
-
-   The home directory is resolved when the client is constructed, not at import.
-   Pass ``cache_dir=None`` (or ``""``) instead to turn the on-disk cache off.
-   The sentinel comes from `wrapkit <https://github.com/hmorao95/wrapkit>`_.
-
 Codes
 -----
 

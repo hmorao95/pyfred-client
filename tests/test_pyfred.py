@@ -172,13 +172,13 @@ def fake() -> FakeFred:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, fake: FakeFred) -> FredClient:
-    """A cache-free client answered by the fake service."""
+    """A client answered by the fake service."""
     monkeypatch.setattr(
         FredClient,
         "_request",
         lambda self, endpoint, params=(): fake.request(endpoint, params),
     )
-    return FredClient(cache_dir=None, requests_per_second=None)
+    return FredClient(requests_per_second=None)
 
 
 # --------------------------------------------------------------------------- #
@@ -594,7 +594,7 @@ def test_paged_rejects_bad_payload(
 
 
 # --------------------------------------------------------------------------- #
-# HTTP layer, cache and the key
+# HTTP layer and the key
 # --------------------------------------------------------------------------- #
 class FakeResponse:
     """A minimal stand-in for :class:`requests.Response`."""
@@ -633,22 +633,21 @@ class FakeSession:
         return answer
 
 
-def _session_client(
-    session: FakeSession, tmp_path: Path | None = None, **kwargs: Any
-) -> FredClient:
+def _session_client(session: FakeSession, **kwargs: Any) -> FredClient:
     """Build a client on a fake session, at the default rate (sleeps are faked)."""
     return FredClient(
-        cache_dir=tmp_path,
         requests_per_second=None,
         session=cast("requests.Session", session),
         **kwargs,
     )
 
 
-def test_request_sends_key_and_caches_without_it(tmp_path: Path) -> None:
-    """The key goes only into the request; the cache never sees it."""
-    session = FakeSession(FakeResponse(200, {"seriess": []}))
-    fred = _session_client(session, tmp_path)
+def test_request_sends_key_and_always_calls_the_api() -> None:
+    """The key goes only into the request; a repeat call asks the API again."""
+    session = FakeSession(
+        FakeResponse(200, {"seriess": []}), FakeResponse(200, {"seriess": []})
+    )
+    fred = _session_client(session)
     assert fred._request("series", [("series_id", "GDP")]) == {"seriess": []}
     call = session.calls[0]
     assert call["url"] == "https://api.stlouisfed.org/fred/series"
@@ -657,20 +656,16 @@ def test_request_sends_key_and_caches_without_it(tmp_path: Path) -> None:
         ("file_type", "json"),
         ("api_key", FAKE_KEY),
     ]
-    files = list(tmp_path.iterdir())
-    assert len(files) == 1
-    assert FAKE_KEY not in files[0].name
-    assert FAKE_KEY not in files[0].read_text("utf-8")
-    # Another key reads the same cache entry: the key is not part of it.
-    other = _session_client(session, tmp_path, api_key="f" * 32)
-    assert other._request("series", [("series_id", "GDP")]) == {"seriess": []}
-    assert len(session.calls) == 1
+    # Nothing is stored between calls: the same request goes out again.
+    assert fred._request("series", [("series_id", "GDP")]) == {"seriess": []}
+    assert len(session.calls) == 2
+    assert not hasattr(fred, "cache_dir")
 
 
-def test_default_session_and_cache_dir(fake_home: Path) -> None:
-    """Default session, cache directory and a repr without the key."""
+def test_default_session_and_repr() -> None:
+    """Default session and a repr without the key."""
     fred = FredClient()
-    assert fred.cache_dir == fake_home / ".cache" / "pyfred"
+    assert repr(fred) == "FredClient(api_key=set)"
     assert "fred-api" in str(fred.session.headers["User-Agent"])
     assert repr(fred).endswith("api_key=set)")
     assert FAKE_KEY not in repr(fred)
@@ -683,13 +678,13 @@ def test_missing_key_is_a_clear_error(monkeypatch: pytest.MonkeyPatch) -> None:
         FredClient()
     with pytest.raises(ValueError, match="No FRED API key"):
         FredClient(api_key="  ")
-    assert FredClient(api_key=f" {FAKE_KEY} ", cache_dir=None)._api_key == FAKE_KEY
+    assert FredClient(api_key=f" {FAKE_KEY} ")._api_key == FAKE_KEY
 
 
-def test_key_never_logged(caplog: pytest.LogCaptureFixture, tmp_path: Path) -> None:
+def test_key_never_logged(caplog: pytest.LogCaptureFixture) -> None:
     """Log lines are built without the key; the filter masks any that quote it."""
     session = FakeSession(FakeResponse(200, {"ok": 1}))
-    fred = _session_client(session, tmp_path)
+    fred = _session_client(session)
     with caplog.at_level(logging.DEBUG):
         fred._request("series", [("series_id", "GDP")])
         # As urllib3 logs a request URL, and a careless line in the package.
@@ -785,7 +780,7 @@ def test_rate_limit_is_freds() -> None:
 
 def test_default_rate_is_the_limit() -> None:
     """The default throttle is the limit itself, shared per host."""
-    fred = FredClient(cache_dir=None)
+    fred = FredClient()
     assert fred._throttle.limit is RATE_LIMIT
     assert fred._throttle.interval == RATE_LIMIT.interval
 
@@ -793,35 +788,29 @@ def test_default_rate_is_the_limit() -> None:
 @pytest.mark.parametrize("rate", [None, 0])
 def test_throttle_cannot_be_disabled(rate: float | None) -> None:
     """``None`` and ``0`` mean the limit's rate, not no throttle."""
-    assert FredClient(
-        cache_dir=None, requests_per_second=rate
-    )._throttle.interval == pytest.approx(2.0)
+    assert FredClient(requests_per_second=rate)._throttle.interval == pytest.approx(2.0)
 
 
 def test_slower_rate_allowed_faster_rate_raises() -> None:
     """A slower rate is kept; a faster one (the old default 1.5) is refused."""
-    assert FredClient(
-        cache_dir=None, requests_per_second=0.25
-    )._throttle.interval == pytest.approx(4.0)
+    assert FredClient(requests_per_second=0.25)._throttle.interval == pytest.approx(4.0)
     with pytest.raises(RateLimitError, match="exceeds the provider's limit"):
-        FredClient(cache_dir=None, requests_per_second=1.5)
+        FredClient(requests_per_second=1.5)
     with pytest.raises(ValueError, match="120 requests"):
-        FredClient(cache_dir=None, requests_per_second=0.6)
+        FredClient(requests_per_second=0.6)
 
 
-def test_every_request_waits_but_cache_hits_do_not(
-    sleeps: list[float], tmp_path: Path
-) -> None:
-    """Each request after the first waits its turn; a cached answer does not."""
-    session = FakeSession(*(FakeResponse(200, {"n": n}) for n in range(3)))
-    fred = _session_client(session, tmp_path)
+def test_every_request_waits_its_turn(sleeps: list[float]) -> None:
+    """Each request after the first waits its turn, a repeated one included."""
+    session = FakeSession(*(FakeResponse(200, {"n": n}) for n in range(4)))
+    fred = _session_client(session)
     for n in range(3):
         assert fred._request("series", [("series_id", f"S{n}")]) == {"n": n}
     assert len(sleeps) == 2
     assert all(1.9 < s <= 2.0 for s in sleeps)
-    assert fred._request("series", [("series_id", "S0")]) == {"n": 0}
-    assert len(sleeps) == 2
-    assert len(session.calls) == 3
+    assert fred._request("series", [("series_id", "S0")]) == {"n": 3}
+    assert len(sleeps) == 3
+    assert len(session.calls) == 4
 
 
 def test_pages_wait_their_turn(sleeps: list[float]) -> None:
@@ -1158,11 +1147,11 @@ def test_version_matches_citation() -> None:
 # Live smoke test (opt in with -m live; needs FRED_API_KEY)
 # --------------------------------------------------------------------------- #
 @pytest.mark.live
-def test_live_gdp_and_vintages(tmp_path: Path) -> None:
+def test_live_gdp_and_vintages() -> None:
     """Live GDP observations, a transformation and its first vintages."""
     if not os.environ.get(KEY_ENV):
         pytest.skip(f"{KEY_ENV} is not set")
-    fred = FredClient(cache_dir=tmp_path)
+    fred = FredClient()
     gdp = fred.observations("GDP", start="2020", end="2020", units="pch", tidy=True)
     assert len(gdp) == 4
     assert gdp["unit"].str.startswith("Percent Change").all()
