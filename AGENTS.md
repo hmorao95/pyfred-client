@@ -5,7 +5,7 @@ may find it useful too.
 
 ## What this is
 
-`fred-api` is a small, typed Python wrapper for the FRED and ALFRED API of the
+`pyfred-client` is a small, typed Python wrapper for the FRED and ALFRED API of the
 Federal Reserve Bank of St. Louis (`api.stlouisfed.org/fred/`): economic time
 series, their revision histories (vintages), series search, categories,
 releases and tags. The import package is `pyfred`. It mirrors the design of
@@ -44,7 +44,7 @@ message, the incremental keys and the CLI commands.
 
 ```bash
 uv sync
-uv run fred-api --help
+uv run pyfred-client --help
 ```
 
 `.python-version` pins the local environment to Python 3.12, the supported
@@ -209,6 +209,7 @@ Keep live exploration small and polite: a few requests, one at a time.
   version; bump the version in `pyproject.toml`, `CITATION.cff`, the README
   citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
   `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
-- Releases are GitHub releases only: the package is not on PyPI (it depends on
-  wrapkit by git tag), so a GitHub release does **not** publish anywhere.
+- Publishing: a published GitHub release triggers `.github/workflows/publish.yml` (uv build +
+  `uv publish` via PyPI Trusted Publishing, environment `pypi`, no token). It checks that the
+  tag, `pyproject.toml` and `CITATION.cff` agree first. wrapkit comes from PyPI (`>=0.4,<0.5`).
   `.github/workflows/publish.yml` runs only by hand.

@@ -1,6 +1,5 @@
-# fred-api
+# pyfred-client
 
-[![CI](https://github.com/hmorao95/fred-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/fred-api/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -39,31 +38,22 @@ The API needs a free API key, which is treated as a secret throughout.
 
 ## Quickstart
 
-You need [git](https://git-scm.com/downloads), [uv](https://docs.astral.sh/uv/)
-and a FRED API key (free: create an account and request one at
+You need Python 3.12 or newer and a FRED API key (free: create an account and request one at
 <https://fredaccount.stlouisfed.org/apikeys>).
 
 ```bash
-git clone https://github.com/hmorao95/fred-api.git
-cd fred-api
-uv sync
+pip install pyfred-client      # or: uv add pyfred-client
 export FRED_API_KEY=...   # PowerShell: $env:FRED_API_KEY = "..."
 
 # Find series, then fetch two of them since 2000, saved to outputs/
-uv run fred-api search "real gross domestic product" --max-results 5
-uv run fred-api observations GDPC1,UNRATE --start 2000 --out macro.csv
+uv run pyfred-client search "real gross domestic product" --max-results 5
+uv run pyfred-client observations GDPC1,UNRATE --start 2000 --out macro.csv
 ```
 
-A bare output filename is written into the repo's `outputs/` folder (its
-contents are gitignored). Pass a path with a directory to write elsewhere.
+A bare output filename is written into an `outputs/` folder under the current directory. Pass a path with a directory to write elsewhere.
 
-The package is not on PyPI. It depends on
-[wrapkit](https://github.com/hmorao95/wrapkit), which is installed from GitHub
-by tag, so install it from a clone (as above) or from GitHub. The import name
-is `pyfred`.
-
-fred-api requires Python 3.12 or newer. In a clone, `uv sync` uses Python 3.12,
-set in `.python-version` (uv downloads it if needed).
+The import name is `pyfred`; the command is `pyfred-client`. The optional polars output
+needs the extra: `pip install "pyfred-client[polars]"`.
 
 ## Usage from Python
 
@@ -193,7 +183,7 @@ publishes `.`). Rows are sorted by series, date and real-time start.
 
 ### Polars
 
-With the extra installed (`fred-api[polars]`), `as_polars=True` on
+With the extra installed (`pyfred-client[polars]`), `as_polars=True` on
 `observations` returns a `polars.DataFrame`, with or without `tidy`.
 
 ### Incremental updates
@@ -260,25 +250,25 @@ vintage dates, 1,000 series, releases or tags.
 
 ## Command line
 
-Every method of the CLI is a subcommand; run `uv run fred-api --help`.
+Every method of the CLI is a subcommand; run `uv run pyfred-client --help`.
 
 ```bash
-uv run fred-api search "consumer price index" --tags "usa;monthly" --max-results 10
-uv run fred-api series GDP,CPIAUCSL
-uv run fred-api vintage-dates GDP --realtime-start 2024
-uv run fred-api categories
-uv run fred-api category-series 125 --filter-variable frequency --filter-value Monthly
-uv run fred-api releases --out releases.csv
-uv run fred-api release-series 53 --max-results 20
-uv run fred-api tags --tag-group-id geo --max-results 20
+uv run pyfred-client search "consumer price index" --tags "usa;monthly" --max-results 10
+uv run pyfred-client series GDP,CPIAUCSL
+uv run pyfred-client vintage-dates GDP --realtime-start 2024
+uv run pyfred-client categories
+uv run pyfred-client category-series 125 --filter-variable frequency --filter-value Monthly
+uv run pyfred-client releases --out releases.csv
+uv run pyfred-client release-series 53 --max-results 20
+uv run pyfred-client tags --tag-group-id geo --max-results 20
 
-uv run fred-api observations GDP,GDPC1 --start 2000 --units pc1
-uv run fred-api observations DCOILWTICO --start 2024 --frequency m --aggregation-method eop --tidy
-uv run fred-api observations GDP --start 2019 --realtime-start 1776-07-04 --realtime-end 9999-12-31 --out gdp_vintages.parquet
-uv run fred-api observations GDP --vintage-dates 2020-04-29,2020-07-30 --out gdp_asof.xlsx
+uv run pyfred-client observations GDP,GDPC1 --start 2000 --units pc1
+uv run pyfred-client observations DCOILWTICO --start 2024 --frequency m --aggregation-method eop --tidy
+uv run pyfred-client observations GDP --start 2019 --realtime-start 1776-07-04 --realtime-end 9999-12-31 --out gdp_vintages.parquet
+uv run pyfred-client observations GDP --vintage-dates 2020-04-29,2020-07-30 --out gdp_asof.xlsx
 
-uv run fred-api raw release/dates --release-id 53 --limit 5
-uv run fred-api update-csv rates.csv DGS10,DGS2 --start 2020 --tidy
+uv run pyfred-client raw release/dates --release-id 53 --limit 5
+uv run pyfred-client update-csv rates.csv DGS10,DGS2 --start 2020 --tidy
 ```
 
 Series ids and vintage dates are separated by `,` or `;`, tags by `;`.
@@ -304,10 +294,10 @@ On the command line, two flags work with any command (before or after it):
 
 ```bash
 # Colored log lines on stderr; stdout keeps only the command's output
-uv run fred-api observations GDP --start 2024 --log-level info
+uv run pyfred-client observations GDP --start 2024 --log-level info
 
 # Also append a full DEBUG log with timestamps (bare names go to outputs/)
-uv run fred-api update-csv rates.csv DGS10 --log-file fred.log
+uv run pyfred-client update-csv rates.csv DGS10 --log-file fred.log
 ```
 
 `--log-level` takes `debug`, `info`, `warning` (the default, which keeps the
@@ -339,8 +329,8 @@ uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
 
 If you use this wrapper, please cite it (see [CITATION.cff](CITATION.cff)):
 
-> Morão, H. (2026). *fred-api* (v0.2.0) [Software].
-> https://github.com/hmorao95/fred-api
+> Morão, H. (2026). *pyfred-client* (v0.2.0) [Software].
+> https://pypi.org/project/pyfred-client/
 
 Please also credit the data source: Federal Reserve Bank of St. Louis, FRED
 (Federal Reserve Economic Data) and ALFRED (Archival FRED),

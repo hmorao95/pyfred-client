@@ -44,9 +44,9 @@ Example:
     >>> fred.observations("GDP", realtime_start="1776-07-04", realtime_end="9999-12-31")
 
 Command line:
-    fred-api search "industrial production" --max-results 5
-    fred-api observations GDP,GDPC1 --start 2000 --units pc1 --out gdp.csv
-    fred-api update-csv rates.csv DGS10,DGS2 --start 2020 --tidy
+    pyfred-client search "industrial production" --max-results 5
+    pyfred-client observations GDP,GDPC1 --start 2000 --units pc1 --out gdp.csv
+    pyfred-client update-csv rates.csv DGS10,DGS2 --start 2020 --tidy
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ __all__ = [
 _PACKAGE = "pyfred"
 
 # Distribution name, for the polars install hint.
-_DIST = "fred-api"
+_DIST = "pyfred-client"
 
 #: Root of the FRED API.
 BASE_URL = "https://api.stlouisfed.org/fred"
@@ -168,7 +168,9 @@ OUTPUT_TYPES: dict[int, str] = {
 }
 
 # Browser-like User-Agent naming this project.
-_USER_AGENT = user_agent("fred-api", "0.1", "https://github.com/hmorao95/fred-api")
+_USER_AGENT = user_agent(
+    "pyfred-client", "0.1", "https://github.com/hmorao95/pyfred-client"
+)
 
 # The query parameter that carries the key.
 _KEY_PARAM = "api_key"
@@ -2244,7 +2246,7 @@ def main() -> None:
     """
     run(
         _Cli,
-        name="fred-api",
+        name="pyfred-client",
         logger=_log,
         expected=(ValueError, RuntimeError, requests.RequestException),
         bool_flags=_BOOL_FLAGS,
