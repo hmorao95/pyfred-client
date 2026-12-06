@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- Renamed to `pyfred-client` (was `fred-api`): the PyPI distribution, the console command and
+  the repository. The import package stays `pyfred`.
+- Published to PyPI as `pyfred-client`; wrapkit now comes from PyPI (`wrapkit>=0.4,<0.5`).
+
 ### Added
 
 - README section "Data and terms" (replaces "Data source & license"): the MIT

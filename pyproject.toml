@@ -1,10 +1,11 @@
 [project]
-name = "fred-api"
+name = "pyfred-client"
 version = "0.2.0"
 description = "Python wrapper for the St. Louis Fed's FRED and ALFRED API: economic time series, their revisions and vintages, searches, categories, releases and tags as typed pandas or polars DataFrames."
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Hugo Morão", email = "132693995+hmorao95@users.noreply.github.com" }]
 keywords = ["fred", "alfred", "federal reserve", "st. louis fed", "economic data", "time series", "vintages", "revisions", "real-time data", "macroeconomics", "api"]
 dependencies = [
@@ -12,8 +13,8 @@ dependencies = [
     "requests>=2.28",
     "openpyxl>=3.1",
     "pyarrow>=15.0",
-    # Shared plumbing (logging, retries, frames, CLI helpers), by tag.
-    "wrapkit @ git+https://github.com/hmorao95/wrapkit@v0.3.1",
+    # Shared plumbing (logging, retries, frames, CLI helpers).
+    "wrapkit>=0.4,<0.5",
 ]
 
 [project.optional-dependencies]
@@ -21,12 +22,14 @@ dependencies = [
 polars = ["polars>=1.0"]
 
 [project.urls]
-Homepage = "https://github.com/hmorao95/fred-api"
-Repository = "https://github.com/hmorao95/fred-api"
+Homepage = "https://github.com/hmorao95/pyfred-client"
+Repository = "https://github.com/hmorao95/pyfred-client"
+Changelog = "https://github.com/hmorao95/pyfred-client/blob/main/CHANGELOG.md"
+Issues = "https://github.com/hmorao95/pyfred-client/issues"
 "Data source" = "https://fred.stlouisfed.org/docs/api/fred/"
 
 [project.scripts]
-fred-api = "pyfred.core:main"
+pyfred-client = "pyfred.core:main"
 
 [dependency-groups]
 dev = [
@@ -61,9 +64,8 @@ default-groups = ["dev", "typing"]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[tool.hatch.metadata]
-# wrapkit is installed from GitHub by tag (it is not on PyPI).
-allow-direct-references = true
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "README.md", "LICENSE", "CHANGELOG.md", "CITATION.cff", "pyproject.toml"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyfred"]

@@ -1,4 +1,4 @@
-# fred-api
+# pyfred-client
 
 A small, typed Python wrapper for the FRED and ALFRED API of the Federal
 Reserve Bank of St. Louis: economic time series, their revisions and

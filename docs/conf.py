@@ -1,15 +1,15 @@
-"""Sphinx configuration for the fred-api documentation site."""
+"""Sphinx configuration for the pyfred-client documentation site."""
 
 from __future__ import annotations
 
 from importlib import metadata
 
-project = "fred-api"
+project = "pyfred-client"
 author = "Hugo Morão"
 copyright = "2026, Hugo Morão"  # noqa: A001 - Sphinx requires this global name
 
 try:
-    release = metadata.version("fred-api")
+    release = metadata.version("pyfred-client")
 except metadata.PackageNotFoundError:  # pragma: no cover - not installed
     release = "0.0.0"
 version = release
@@ -38,8 +38,8 @@ intersphinx_mapping = {
 }
 
 html_theme = "pydata_sphinx_theme"
-html_title = "fred-api"
+html_title = "pyfred-client"
 html_theme_options = {
-    "github_url": "https://github.com/hmorao95/fred-api",
+    "github_url": "https://github.com/hmorao95/pyfred-client",
     "navigation_with_keys": True,
 }

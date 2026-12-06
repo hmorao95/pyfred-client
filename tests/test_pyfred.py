@@ -464,7 +464,7 @@ def test_polars_missing_gives_hint(
 
     monkeypatch.delitem(sys.modules, "polars", raising=False)
     monkeypatch.setattr(builtins, "__import__", no_polars)
-    with pytest.raises(ImportError, match=r"fred-api\[polars\]"):
+    with pytest.raises(ImportError, match=r"pyfred-client\[polars\]"):
         client.observations("GNPCA", as_polars=True)
 
 
@@ -666,7 +666,7 @@ def test_default_session_and_repr() -> None:
     """Default session and a repr without the key."""
     fred = FredClient()
     assert repr(fred) == "FredClient(api_key=set)"
-    assert "fred-api" in str(fred.session.headers["User-Agent"])
+    assert "pyfred-client" in str(fred.session.headers["User-Agent"])
     assert repr(fred).endswith("api_key=set)")
     assert FAKE_KEY not in repr(fred)
 
@@ -1095,7 +1095,7 @@ def test_main_turns_errors_into_exit_code(
 ) -> None:
     """An expected error prints one line and exits with code 1."""
     monkeypatch.setattr(
-        sys, "argv", ["fred-api", "observations", "GDP", "--units", "pct"]
+        sys, "argv", ["pyfred-client", "observations", "GDP", "--units", "pct"]
     )
     with pytest.raises(SystemExit) as excinfo:
         core.main()
@@ -1109,7 +1109,7 @@ def test_main_without_key(
     """The CLI without a key says how to set one."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv(KEY_ENV)
-    monkeypatch.setattr(sys, "argv", ["fred-api", "series", "GDP"])
+    monkeypatch.setattr(sys, "argv", ["pyfred-client", "series", "GDP"])
     with pytest.raises(SystemExit):
         core.main()
     assert "Error: No FRED API key" in capsys.readouterr().err
