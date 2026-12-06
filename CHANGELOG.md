@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 ### Changed
 
 - Renamed to `pyfred-client` (was `fred-api`): the PyPI distribution, the console command and
@@ -42,9 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - A 429 is retried only after a full minute: FRED sends no `Retry-After` and
   counts its limit per minute, so an earlier retry would fall in the same
   window.
-- wrapkit is now pinned at
-  [v0.3.1](https://github.com/hmorao95/wrapkit/releases/tag/v0.3.1) (was
-  v0.2.10), for its `RateLimit` and the shared throttle that enforces it.
 
 ### Removed
 
@@ -193,9 +192,10 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Network-mocked test suite with fixtures modelled on the documented
   examples, one opt-in live test (needs a key), Sphinx docs.
 
-[Unreleased]: https://github.com/hmorao95/fred-api/compare/v0.1.4...HEAD
-[0.1.4]: https://github.com/hmorao95/fred-api/compare/v0.1.3...v0.1.4
-[0.1.3]: https://github.com/hmorao95/fred-api/compare/v0.1.2...v0.1.3
-[0.1.2]: https://github.com/hmorao95/fred-api/compare/v0.1.1...v0.1.2
-[0.1.1]: https://github.com/hmorao95/fred-api/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/hmorao95/fred-api/releases/tag/v0.1.0
+[Unreleased]: https://github.com/hmorao95/pyfred-client/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hmorao95/pyfred-client/compare/v0.1.4...v0.2.0
+[0.1.4]: https://github.com/hmorao95/pyfred-client/compare/v0.1.3...v0.1.4
+[0.1.3]: https://github.com/hmorao95/pyfred-client/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/hmorao95/pyfred-client/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/hmorao95/pyfred-client/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/hmorao95/pyfred-client/releases/tag/v0.1.0
