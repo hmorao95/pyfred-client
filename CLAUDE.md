@@ -16,5 +16,11 @@ Key reminders for this repo:
 - Be polite to the FRED API (120 requests a minute per key): small,
   sequential requests; the test suite never touches the network.
 - Releases bump the version in `pyproject.toml`, `CITATION.cff`, the README
-  citation and `uv.lock` together; releases are GitHub-only (not on
-  PyPI; `publish.yml` is run by hand).
+  citation and `uv.lock` together; publishing a GitHub release uploads to
+  PyPI (`publish.yml`).
+- Citation: keep `CITATION.cff` and the README citation block in step with the
+  version; the author e-mail is the GitHub no-reply address.
+- Data and terms: the README "Data and terms" section says the MIT License
+  covers the code only, names FRED's terms (read date, credit line,
+  no storing or archiving) and must change when those terms or the code's
+  data handling change. Never commit or ship FRED data.

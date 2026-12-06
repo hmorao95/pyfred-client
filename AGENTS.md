@@ -200,6 +200,30 @@ Keep live exploration small and polite: a few requests, one at a time.
 - CLI tests drive fire directly: `fire.Fire(core._Cli, command=[...])`.
 - Add tests for every new behavior; keep coverage healthy.
 
+## Citation and data terms
+
+Both ship with the package, so they are part of the code's contract.
+
+- **Citation.** `CITATION.cff` is the source of truth: `title` is the PyPI
+  name (`pyfred-client`), `version` and `date-released` match the release, and
+  the author e-mail is the GitHub no-reply address, never a personal one. The
+  README "Citation" block repeats the version and points at the PyPI page. A
+  release changes `pyproject.toml`, `CITATION.cff`, the README block and
+  `uv.lock` together (a test and `publish.yml` check that they agree).
+- **Data and terms.** The README section "Data and terms" opens with "The MIT
+  License covers this code only, not the data." It names the provider, links
+  its terms with the date they were read, gives the credit line users must
+  use, lists the restrictions that apply (here: FRED's ban on storing,
+  caching or archiving its content, and third-party copyrighted series) and
+  says the project is not affiliated with or endorsed by the provider.
+  Re-read the terms and update the section whenever the provider's terms
+  change or a feature starts to keep or export data.
+- **No data in the repo or the package.** Never commit data the terms do not
+  let us redistribute, and never ship any in the sdist or wheel (the sdist
+  holds only `src`, README, LICENSE, CHANGELOG, CITATION.cff and
+  `pyproject.toml`). Test fixtures are small hand-written or documented
+  examples, and `tests/fixtures/NOTICE.md` says where they come from.
+
 ## Git and releases
 
 - Work on a branch (`feature/…`, `fix/…`, `chore/…`), open a PR, and squash-merge
@@ -212,4 +236,3 @@ Keep live exploration small and polite: a few requests, one at a time.
 - Publishing: a published GitHub release triggers `.github/workflows/publish.yml` (uv build +
   `uv publish` via PyPI Trusted Publishing, environment `pypi`, no token). It checks that the
   tag, `pyproject.toml` and `CITATION.cff` agree first. wrapkit comes from PyPI (`>=0.4,<0.5`).
-  `.github/workflows/publish.yml` runs only by hand.
