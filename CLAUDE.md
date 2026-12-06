@@ -18,9 +18,5 @@ Key reminders for this repo:
 - Releases bump the version in `pyproject.toml`, `CITATION.cff`, the README
   citation and `uv.lock` together; publishing a GitHub release uploads to
   PyPI (`publish.yml`).
-- Citation: keep `CITATION.cff` and the README citation block in step with the
-  version; the author e-mail is the GitHub no-reply address.
-- Data and terms: the README "Data and terms" section says the MIT License
-  covers the code only, names FRED's terms (read date, credit line,
-  no storing or archiving) and must change when those terms or the code's
-  data handling change. Never commit or ship FRED data.
+- Citation and data terms: keep `CITATION.cff`, the README citation and the README
+  "Data and terms" section up to date; never commit or ship FRED data.
