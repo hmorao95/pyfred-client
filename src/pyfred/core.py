@@ -17,6 +17,8 @@ This module hides that behind a small, typed client. :class:`FredClient`:
     you, with FRED's own transformations (``units``: changes, percent changes,
     logs), frequency aggregation and the ALFRED real-time options
     (``realtime_start``/``realtime_end``, ``vintage_dates``, ``output_type``),
+  * reads every series of a release in bulk through API version 2
+    (:meth:`~FredClient.release_observations`),
   * reshapes it to the tidy long shape shared with the other wrappers
     (``tidy=True``), with the unit taken from the series metadata,
   * describes series (:meth:`~FredClient.series`), searches them
@@ -56,6 +58,8 @@ import json  # Renders raw answers in the CLI.
 import os  # Reads the API key from the environment.
 import re  # Splits series ids, recognises vintage keys and dates.
 from collections.abc import Iterable  # Tells one value from several.
+from email.utils import parsedate_to_datetime  # Reads the HTTP Date header.
+from importlib import metadata  # The installed version, for the User-Agent.
 from pathlib import Path  # Cross-platform paths for the outputs.
 from typing import TYPE_CHECKING, Any, Literal, overload
 
@@ -89,6 +93,7 @@ if TYPE_CHECKING:
 __all__ = [
     "AGGREGATIONS",
     "BASE_URL",
+    "DEFAULT_RATE",
     "EARLIEST",
     "FREQUENCIES",
     "KEY_ENV",
@@ -96,6 +101,7 @@ __all__ = [
     "OUTPUT_TYPES",
     "RATE_LIMIT",
     "UNITS",
+    "V2_URL",
     "FredClient",
     "RateLimitError",
     "main",
@@ -109,6 +115,10 @@ _DIST = "pyfred-client"
 
 #: Root of the FRED API.
 BASE_URL = "https://api.stlouisfed.org/fred"
+
+#: Root of FRED API version 2 (whole releases in bulk; the key travels in an
+#: ``Authorization: Bearer`` header instead of the query string).
+V2_URL = f"{BASE_URL}/v2"
 
 #: Environment variable read for the API key.
 KEY_ENV = "FRED_API_KEY"
@@ -167,26 +177,45 @@ OUTPUT_TYPES: dict[int, str] = {
     4: "Observations, initial release only",
 }
 
-# Browser-like User-Agent naming this project.
+
+def _version() -> str:
+    """
+    Return the installed version of this distribution.
+
+    Returns:
+        str: The version, or ``"0"`` when the package is not installed.
+    """
+    try:
+        return metadata.version(_DIST)
+    except metadata.PackageNotFoundError:  # pragma: no cover - not installed
+        return "0"
+
+
+# Browser-like User-Agent naming this project and its version.
 _USER_AGENT = user_agent(
-    "pyfred-client", "0.1", "https://github.com/hmorao95/pyfred-client"
+    "pyfred-client", _version(), "https://github.com/hmorao95/pyfred-client"
 )
 
 # The query parameter that carries the key.
 _KEY_PARAM = "api_key"
 
-#: FRED's request limit: 120 requests a minute per key (``errors.html``) and
-#: ``Crawl-delay: 2`` in the robots.txt of the API host, so one request every
-#: 2 seconds. Every network request waits on a throttle built from it.
+#: FRED's request limit, the ceiling no client may exceed: 120 requests a
+#: minute per key for API version 1 (``errors.html``) and 2 a second for
+#: version 2 (``v2/errors.html``), so one request every 0.5 seconds.
 RATE_LIMIT = RateLimit(
-    requests_per_second=0.5,
     per_minute=120,
     source=(
         "https://fred.stlouisfed.org/docs/api/fred/errors.html (120 requests "
-        "a minute) and https://api.stlouisfed.org/robots.txt (Crawl-delay: 2), "
-        "read 2026-12-05"
+        "a minute) and https://fred.stlouisfed.org/docs/api/fred/v2/errors.html "
+        "(2 requests a second), read 2026-12-11"
     ),
 )
+
+#: The default rate, in requests a second: one request every 2 seconds, the
+#: ``Crawl-delay: 2`` of https://api.stlouisfed.org/robots.txt (read
+#: 2026-12-05). Pass a faster ``requests_per_second``, up to
+#: :data:`RATE_LIMIT` (2 a second), to opt into the API's own limit.
+DEFAULT_RATE = 0.5
 
 # Throttle key: every client in the process shares one budget for this host.
 _RATE_KEY = "api.stlouisfed.org"
@@ -230,6 +259,13 @@ _LIST_PAGE = 1_000
 
 # Vintage dates per JSON request (the documented cap for output types 1-4).
 _MAX_VINTAGES = 2_000
+
+# Observations per page of v2 ``release/observations`` (its documented maximum).
+_V2_PAGE = 500_000
+
+# Times a v2 read of a release starts over when one of its series is updated
+# while it is read (FRED's advice: reprocess the whole release).
+_V2_RESTARTS = 2
 
 # A plain ISO day; FRED's 9999-12-31 is one, though pandas cannot hold it.
 _ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -427,6 +463,29 @@ def _output_type(value: int | str | None) -> int | None:
         msg = f"Unknown output_type {value!r}: use 1, 2, 3 or 4."
         raise ValueError(msg)
     return code
+
+
+def _release_id(value: object) -> int:
+    """
+    Check a release id (a positive integer).
+
+    Args:
+        value (object): The id given.
+
+    Returns:
+        int: The id.
+
+    Raises:
+        ValueError: If it is not a positive integer.
+    """
+    try:
+        rid = int(str(value).strip())
+    except ValueError:
+        rid = 0
+    if rid <= 0 or isinstance(value, bool):
+        msg = f"release_id must be a positive integer, got {value!r}."
+        raise ValueError(msg)
+    return rid
 
 
 def _vintages(values: object) -> list[str]:
@@ -752,10 +811,35 @@ def _unit_label(base: str | None, units: str | None) -> str | None:
     return f"{label} ({base})" if base else label
 
 
+def _tidy(
+    frame: pd.DataFrame, unit_of: Mapping[str, str | None], *, realtime: bool
+) -> pd.DataFrame:
+    """
+    Put an observation frame into the shared tidy shape.
+
+    Args:
+        frame (pd.DataFrame): From :func:`_observation_frame`.
+        unit_of (Mapping[str, str | None]): The unit of each series.
+        realtime (bool): Whether it has the real-time columns.
+
+    Returns:
+        pd.DataFrame: ``date``, ``series_id`` (``realtime_start``,
+        ``realtime_end``), ``value``, ``unit``.
+    """
+    dims = ["series_id", *(_REALTIME if realtime else ())]
+    long = frame.copy()
+    long["unit"] = long["series_id"].map(dict(unit_of))
+    tidy = tidy_frame(long, dims)
+    # tidy_frame makes every dimension text; the real-time days stay days.
+    for col in _REALTIME if realtime else ():
+        tidy[col] = pd.to_datetime(tidy[col]).astype("datetime64[ns]")
+    return tidy
+
+
 # --------------------------------------------------------------------------- #
 # Client
 # --------------------------------------------------------------------------- #
-class FredClient:
+class FredClient:  # ruff: ignore[too-many-public-methods] - one method per FRED endpoint
     """
     Client for the FRED and ALFRED API of the Federal Reserve Bank of St. Louis.
 
@@ -771,9 +855,10 @@ class FredClient:
             parameter, never logged and never quoted in an error.
         timeout (float): Per-request timeout in seconds.
         requests_per_second (float | None): Rate of network requests.
-            ``None`` (the default) or ``0`` means
-            :data:`RATE_LIMIT`, one request every 2 seconds; a slower rate is
-            allowed, a faster one raises ``RateLimitError``. The throttle
+            ``None`` (the default) or ``0`` means :data:`DEFAULT_RATE`, one
+            request every 2 seconds (the API host's ``Crawl-delay``). Up to
+            2 (FRED's documented 120 a minute, :data:`RATE_LIMIT`) is
+            allowed; a faster rate raises ``RateLimitError``. The throttle
             cannot be turned off.
         max_retries (int): Retries after a 429/5xx answer or a dropped
             connection, with exponential back-off; a 429 waits a full minute.
@@ -796,7 +881,8 @@ class FredClient:
                 environment variable when ``None``.
             timeout (float): Per-request timeout in seconds.
             requests_per_second (float | None): Network-request rate, at most
-                :data:`RATE_LIMIT`; ``None`` or ``0`` for the limit's rate.
+                :data:`RATE_LIMIT` (2 a second); ``None`` or ``0`` for
+                :data:`DEFAULT_RATE` (0.5 a second).
             max_retries (int): Retries for 429/5xx answers and transport errors.
             session (requests.Session | None): Optional pre-built HTTP session.
 
@@ -823,9 +909,10 @@ class FredClient:
             session = requests.Session()
             session.headers["User-Agent"] = _USER_AGENT
         self.session = session
-        # Shared by every client in the process: one budget per host.
+        # Shared by every client in the process: one budget per host. None or
+        # 0 means the polite default, never "no throttle" nor the ceiling.
         self._throttle = Throttle(
-            requests_per_second, _log, limit=RATE_LIMIT, key=_RATE_KEY
+            requests_per_second or DEFAULT_RATE, _log, limit=RATE_LIMIT, key=_RATE_KEY
         )
         # Per-process memo of series metadata, for the tidy units.
         self._meta: dict[str, dict[str, Any]] = {}
@@ -861,17 +948,71 @@ class FredClient:
         Returns:
             dict[str, Any]: The decoded JSON object.
 
+        An error answer, or one that is not a JSON object, raises
+        ``RuntimeError``; a transport failure (refused connection, timeout)
+        re-raises the ``requests`` error with the key masked in its message
+        and without the original chained to it (see :meth:`_get`).
+        """
+        query = [*params, ("file_type", "json")]
+        _log.debug("GET %s %s", endpoint, loggable(query, (_KEY_PARAM,)))
+        resp = self._get(
+            f"{BASE_URL}/{endpoint}",
+            endpoint,
+            params=[*query, (_KEY_PARAM, self._api_key)],
+        )
+        return _payload(resp, endpoint)
+
+    def _request_v2(
+        self, endpoint: str, params: Sequence[tuple[str, str]] = ()
+    ) -> tuple[dict[str, Any], pd.Timestamp | None]:
+        """
+        Perform one GET below :data:`V2_URL` and return the decoded JSON.
+
+        API version 2 takes the key in an ``Authorization: Bearer`` header
+        (never in the URL) and answers errors as ``{"code", "message"}``.
+
+        Args:
+            endpoint (str): Path below the v2 root, e.g.
+                ``"release/observations"``.
+            params (Sequence[tuple[str, str]]): Query parameters.
+
+        Returns:
+            tuple[dict[str, Any], pd.Timestamp | None]: The decoded JSON
+            object, and the server's time of the answer (its ``Date``
+            header, UTC) or ``None`` when it sent none.
+
+        An error answer, or one that is not a JSON object, raises
+        ``RuntimeError``, as in :meth:`_request`.
+        """
+        label = f"v2/{endpoint}"
+        _log.debug("GET %s %s", label, list(params))
+        resp = self._get(
+            f"{V2_URL}/{endpoint}",
+            label,
+            params=[*params, ("format", "json")],
+            headers={"Authorization": f"Bearer {self._api_key}"},
+        )
+        return _payload(resp, label), _served_at(resp)
+
+    def _get(self, url: str, label: str, **kwargs: Any) -> requests.Response:
+        """
+        GET ``url`` through the throttle and retries; fail on an error status.
+
+        Args:
+            url (str): The full URL, without the key.
+            label (str): Secret-free name of the request, for logs and errors.
+            **kwargs (Any): Passed to the session (``params``, ``headers``).
+
+        Returns:
+            requests.Response: A successful answer.
+
         A transport failure (refused connection, timeout) re-raises the
         ``requests`` error with the key masked in its message and without the
         original chained to it.
 
         Raises:
-            RuntimeError: If the API answers with an error or not with a JSON
-                object.
+            RuntimeError: If the API answers with an HTTP error status.
         """
-        url = f"{BASE_URL}/{endpoint}"
-        query = [*params, ("file_type", "json")]
-        _log.debug("GET %s %s", endpoint, loggable(query, (_KEY_PARAM,)))
         try:
             resp = get_with_retries(
                 self.session,
@@ -879,9 +1020,9 @@ class FredClient:
                 policy=self._policy,
                 throttle=self._throttle,
                 logger=_log,
-                label=endpoint,
-                params=[*query, (_KEY_PARAM, self._api_key)],
+                label=label,
                 timeout=self.timeout,
+                **kwargs,
             )
         except requests.RequestException as exc:
             # The message of a transport error quotes the URL, key included.
@@ -889,19 +1030,9 @@ class FredClient:
             error = _redacted(exc)
             raise error from None
         if resp.status_code >= 400:  # ruff: ignore[magic-value-comparison] - HTTP error statuses
-            msg = f"FRED API error (HTTP {resp.status_code}) for {endpoint}: {_error_text(resp)}"
+            msg = f"FRED API error (HTTP {resp.status_code}) for {label}: {_error_text(resp)}"
             raise RuntimeError(_REDACT.redact(msg))
-        try:
-            payload = resp.json()
-        except ValueError:
-            payload = None
-        if not isinstance(payload, dict):
-            msg = f"Unexpected answer for {endpoint}: {resp.text.strip()[:200]}"
-            raise RuntimeError(_REDACT.redact(msg))  # ruff: ignore[type-check-without-type-error] - a bad payload, not a bad argument
-        if "error_message" in payload:
-            msg = f"FRED API error for {endpoint}: {payload['error_message']}"
-            raise RuntimeError(_REDACT.redact(msg))
-        return payload
+        return resp
 
     def _paged(
         self,
@@ -1490,16 +1621,175 @@ class FredClient:
             pd.DataFrame: ``date``, ``series_id`` (``realtime_start``,
             ``realtime_end``), ``value``, ``unit``.
         """
-        dims = ["series_id", *(_REALTIME if realtime else ())]
-        long = frame.copy()
-        long["unit"] = long["series_id"].map(
-            {s: self._unit(s, units) for s in long["series_id"].dropna().unique()}
+        ids = frame["series_id"].dropna().unique()
+        return _tidy(frame, {s: self._unit(s, units) for s in ids}, realtime=realtime)
+
+    # ------------------------------------------------------------------ #
+    # Whole releases (API version 2)
+    # ------------------------------------------------------------------ #
+    @overload
+    def release_observations(
+        self,
+        release_id: int,
+        *,
+        tidy: bool = ...,
+        as_polars: Literal[False] = ...,
+    ) -> pd.DataFrame: ...
+
+    @overload
+    def release_observations(
+        self,
+        release_id: int,
+        *,
+        tidy: bool = ...,
+        as_polars: Literal[True],
+    ) -> pl.DataFrame: ...
+
+    def release_observations(
+        self,
+        release_id: int,
+        *,
+        tidy: bool = False,
+        as_polars: bool = False,
+    ) -> pd.DataFrame | pl.DataFrame:
+        """
+        Fetch the observations of every series of a release in bulk (API v2).
+
+        One request returns up to 500,000 observations across all the series
+        of a release (``53`` is Gross Domestic Product), so a whole release
+        takes a few requests instead of one per series. Pages are chained
+        with FRED's cursor. FRED's advice is followed when a release is
+        updated mid-read (a series' ``last_updated`` changes between pages,
+        or falls after the read began): the whole release is read again, up
+        to twice, after which ``RuntimeError`` is raised.
+
+        Version 2 offers no observation dates, transformations, frequency
+        aggregation or real-time (ALFRED) options: it returns the current
+        values of every observation; use :meth:`observations` for those.
+
+        Args:
+            release_id (int): The release (see :meth:`releases`).
+            tidy (bool): Return the tidy long shape, with each series' unit
+                taken from the same answer (no extra requests).
+            as_polars (bool): Return a polars DataFrame (needs the ``polars``
+                extra).
+
+        Returns:
+            pd.DataFrame | pl.DataFrame: ``series_id``, ``date``, ``value``
+            (float64, NaN for FRED's ``"."``), sorted by series and date; or
+            the tidy shape (``date``, ``series_id``, ``value``, ``unit``).
+
+        A ``release_id`` that is not a positive integer raises ``ValueError``.
+
+        Raises:
+            RuntimeError: If the API answers with an error, or the release
+                keeps changing while it is read.
+        """
+        rid = _release_id(release_id)
+        for attempt in range(1, _V2_RESTARTS + 2):
+            series, changed = self._release_pages(rid)
+            if not changed:
+                break
+            if attempt <= _V2_RESTARTS:
+                _log.warning(
+                    "Release %d was updated while it was read; reading it again "
+                    "(%d of %d)",
+                    rid,
+                    attempt,
+                    _V2_RESTARTS,
+                )
+        else:
+            msg = (
+                f"Release {rid} kept being updated while it was read "
+                f"({_V2_RESTARTS + 1} attempts); try again once FRED has "
+                "finished updating it."
+            )
+            raise RuntimeError(msg)
+        parts = [
+            pd.DataFrame(
+                [
+                    (s.get("series_id"), o.get("date"), o.get("value"))
+                    for o in s.get("observations") or []
+                ],
+                columns=["series_id", "date", "value"],
+                dtype=object,
+            )
+            for s in series
+        ]
+        frame = _observation_frame(parts, realtime=False)
+        _log.info(
+            "Fetched %d observations of %d series in release %d",
+            len(frame),
+            frame["series_id"].nunique(),
+            rid,
         )
-        tidy = tidy_frame(long, dims)
-        # tidy_frame makes every dimension text; the real-time days stay days.
-        for col in _REALTIME if realtime else ():
-            tidy[col] = pd.to_datetime(tidy[col]).astype("datetime64[ns]")
-        return tidy
+        if tidy:
+            unit_of = {
+                str(s.get("series_id")): str(s["units"]) if s.get("units") else None
+                for s in series
+            }
+            frame = _tidy(frame, unit_of, realtime=False)
+        return _to_polars(frame, _DIST) if as_polars else frame
+
+    def _release_pages(self, release_id: int) -> tuple[list[dict[str, Any]], bool]:
+        """
+        Read every page of a release once, following the cursor.
+
+        Args:
+            release_id (int): The release.
+
+        Returns:
+            tuple[list[dict[str, Any]], bool]: The series objects of every
+            page (a series cut by a page boundary appears once per page), and
+            whether the release changed during the read: a series whose
+            ``last_updated`` differs between pages, or is no earlier than the
+            server's time of the first answer.
+
+        Raises:
+            RuntimeError: If an answer is malformed or the cursor does not
+                advance.
+        """
+        series: list[dict[str, Any]] = []
+        stamps: dict[str, str] = {}
+        began: pd.Timestamp | None = None
+        changed = False
+        cursor: str | None = None
+        local_start = pd.Timestamp.now(tz="UTC")
+        while True:
+            params = [("release_id", str(release_id)), ("limit", str(_V2_PAGE))]
+            if cursor is not None:
+                params.append(("next_cursor", cursor))
+            payload, served = self._request_v2("release/observations", params)
+            if began is None:
+                # The server's clock, which stamps last_updated; ours if absent.
+                began = served or local_start
+            page = payload.get("series") or []
+            if not isinstance(page, list):
+                msg = "Unexpected answer for v2/release/observations: series is not a list."
+                raise RuntimeError(msg)  # ruff: ignore[type-check-without-type-error] - a bad payload, not a bad argument
+            for item in page:
+                stamp = str(item.get("last_updated") or "")
+                if stamps.setdefault(str(item.get("series_id")), stamp) != stamp:
+                    changed = True
+                updated = pd.to_datetime(stamp, utc=True, errors="coerce")
+                if pd.notna(updated) and updated >= began:
+                    changed = True
+            series.extend(page)
+            _log.debug(
+                "v2/release/observations: page of %d series (%d so far)",
+                len(page),
+                len(series),
+            )
+            if not _truthy(payload.get("has_more")):
+                return series, changed
+            following = payload.get("next_cursor")
+            if not following or following == cursor:
+                msg = (
+                    "Unexpected answer for v2/release/observations: has_more "
+                    f"without a new next_cursor ({following!r})."
+                )
+                raise RuntimeError(msg)
+            cursor = str(following)
 
     def _fetch(
         self, series_ids: str | Iterable[str], kwargs: Mapping[str, Any]
@@ -1772,7 +2062,8 @@ def _error_text(resp: requests.Response) -> str:
     Extract a short error message from a FRED error answer.
 
     FRED answers errors with JSON such as ``{"error_code": 400,
-    "error_message": "Bad Request.  ..."}``. Anything else is shown as
+    "error_message": "Bad Request.  ..."}`` (version 2: ``{"code": 404,
+    "message": "The release does not exist."}``). Anything else is shown as
     (truncated) text.
 
     Args:
@@ -1785,9 +2076,72 @@ def _error_text(resp: requests.Response) -> str:
         body = resp.json()
     except ValueError:
         return resp.text.strip()[:200] or resp.reason or "no details"
-    if isinstance(body, dict) and body.get("error_message"):
-        return " ".join(str(body["error_message"]).split())[:300]
+    if isinstance(body, dict):
+        message = body.get("error_message") or body.get("message")
+        if message:
+            return " ".join(str(message).split())[:300]
     return str(body)[:200]
+
+
+def _payload(resp: requests.Response, label: str) -> dict[str, Any]:
+    """
+    Decode a successful answer, which must be a JSON object.
+
+    Args:
+        resp (requests.Response): The answer.
+        label (str): Secret-free name of the request, for errors.
+
+    Returns:
+        dict[str, Any]: The decoded object.
+
+    Raises:
+        RuntimeError: If the answer is not a JSON object, or is FRED's error
+            object.
+    """
+    try:
+        payload = resp.json()
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        msg = f"Unexpected answer for {label}: {resp.text.strip()[:200]}"
+        raise RuntimeError(_REDACT.redact(msg))  # ruff: ignore[type-check-without-type-error] - a bad payload, not a bad argument
+    if "error_message" in payload:
+        msg = f"FRED API error for {label}: {payload['error_message']}"
+        raise RuntimeError(_REDACT.redact(msg))
+    return payload
+
+
+def _served_at(resp: requests.Response) -> pd.Timestamp | None:
+    """
+    Read the server's time of an answer from its ``Date`` header.
+
+    Args:
+        resp (requests.Response): The answer.
+
+    Returns:
+        pd.Timestamp | None: The time in UTC, or ``None`` when the header is
+        missing or unreadable.
+    """
+    header = resp.headers.get("Date")
+    if not header:
+        return None
+    try:
+        return pd.Timestamp(parsedate_to_datetime(header)).tz_convert("UTC")
+    except (TypeError, ValueError):
+        return None
+
+
+def _truthy(value: object) -> bool:
+    """
+    Read a flag that FRED may send as a JSON boolean or as text.
+
+    Args:
+        value (object): ``True``, ``"true"``, ``False``, ``"false"`` or ``None``.
+
+    Returns:
+        bool: Whether the flag is set.
+    """
+    return value is True or str(value).strip().lower() == "true"
 
 
 def _redacted(exc: requests.RequestException) -> requests.RequestException:
@@ -2158,6 +2512,27 @@ class _Cli:
             search_text, tag_names=tag_names, tag_group_id=tag_group_id,
             max_results=max_results,
         )  # fmt: skip
+        return self._show(frame, out)
+
+    def release_observations(
+        self,
+        release_id: int,
+        out: str | None = None,
+        *,
+        tidy: bool = False,
+    ) -> str:
+        """
+        Fetch every series of a release in bulk (API version 2).
+
+        Args:
+            release_id (int): The release (``53`` is Gross Domestic Product).
+            out (str | None): Write here instead of printing.
+            tidy (bool): Return the tidy long shape, with units.
+
+        Returns:
+            str: The table, or a status line when ``out`` is used.
+        """
+        frame = self._fred.release_observations(release_id, tidy=tidy)
         return self._show(frame, out)
 
     def raw(self, endpoint: str, **params: str | int | Sequence[str | int]) -> str:

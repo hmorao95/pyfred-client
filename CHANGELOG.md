@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- `FredClient.release_observations(release_id)` and the
+  `release-observations` command: every series of a release in bulk, through
+  FRED API version 2 (`fred/v2/release/observations`, launched 4 November
+  2025). It reads up to 500,000 observations a request and follows FRED's
+  cursor. Release 53 (12,715 series) takes three requests and about 20 seconds.
+  The output has the default or tidy shape of `observations`, and the tidy units
+  come from the same answer. The key goes in an `Authorization: Bearer` header.
+  When a series is updated during the read, the whole release is read again (up
+  to three reads in all), as FRED advises.
+- `pyfred.DEFAULT_RATE` (0.5 a second, the `Crawl-delay: 2`) and `pyfred.V2_URL`.
+
+### Changed
+
+- The request rate can now go up to FRED's documented limit:
+  `FredClient(requests_per_second=2)` sends 120 requests a minute. The
+  default is unchanged: one request every 2 seconds (`DEFAULT_RATE`), which
+  `None` and `0` still mean. `pyfred.RATE_LIMIT` is now that ceiling: 120 a
+  minute for v1 and 2 a second for v2 (its `requests_per_second` is now
+  `None`, its `interval` 0.5 s). A rate above 2 a second still raises
+  `RateLimitError`.
+
+### Fixed
+
+- The User-Agent now names the installed version (it said `0.1`).
+
 ## [0.2.0] - 2026-12-06
 
 ### Changed

@@ -26,6 +26,7 @@ import pytest
 import requests
 
 from pyfred import (
+    DEFAULT_RATE,
     EARLIEST,
     KEY_ENV,
     LATEST,
@@ -635,11 +636,8 @@ class FakeSession:
 
 def _session_client(session: FakeSession, **kwargs: Any) -> FredClient:
     """Build a client on a fake session, at the default rate (sleeps are faked)."""
-    return FredClient(
-        requests_per_second=None,
-        session=cast("requests.Session", session),
-        **kwargs,
-    )
+    kwargs.setdefault("requests_per_second", None)
+    return FredClient(session=cast("requests.Session", session), **kwargs)
 
 
 def test_request_sends_key_and_always_calls_the_api() -> None:
@@ -770,34 +768,48 @@ def test_retries_on_server_errors(monkeypatch: pytest.MonkeyPatch) -> None:
 # Request limit
 # --------------------------------------------------------------------------- #
 def test_rate_limit_is_freds() -> None:
-    """120 a minute and Crawl-delay 2: one request every 2 seconds."""
+    """The ceiling is FRED's own: 120 a minute (v1), 2 a second (v2)."""
     assert RATE_LIMIT.per_minute == 120
-    assert RATE_LIMIT.requests_per_second == pytest.approx(0.5)
-    assert RATE_LIMIT.interval == pytest.approx(2.0)
+    assert RATE_LIMIT.interval == pytest.approx(0.5)
     assert "errors.html" in RATE_LIMIT.source
-    assert "Crawl-delay: 2" in RATE_LIMIT.source
+    assert "v2/errors.html" in RATE_LIMIT.source
 
 
-def test_default_rate_is_the_limit() -> None:
-    """The default throttle is the limit itself, shared per host."""
+def test_default_rate_is_the_crawl_delay() -> None:
+    """By default one request every 2 seconds, under the shared ceiling."""
+    assert pytest.approx(2.0) == 1 / DEFAULT_RATE
     fred = FredClient()
     assert fred._throttle.limit is RATE_LIMIT
-    assert fred._throttle.interval == RATE_LIMIT.interval
+    assert fred._throttle.interval == pytest.approx(2.0)
 
 
 @pytest.mark.parametrize("rate", [None, 0])
 def test_throttle_cannot_be_disabled(rate: float | None) -> None:
-    """``None`` and ``0`` mean the limit's rate, not no throttle."""
+    """``None`` and ``0`` mean the default rate, not no throttle."""
     assert FredClient(requests_per_second=rate)._throttle.interval == pytest.approx(2.0)
 
 
-def test_slower_rate_allowed_faster_rate_raises() -> None:
-    """A slower rate is kept; a faster one (the old default 1.5) is refused."""
+def test_opt_into_the_api_limit_but_not_beyond() -> None:
+    """Any rate up to 2 a second is kept; a faster one is refused."""
     assert FredClient(requests_per_second=0.25)._throttle.interval == pytest.approx(4.0)
+    assert FredClient(requests_per_second=1.5)._throttle.interval == pytest.approx(
+        1 / 1.5
+    )
+    assert FredClient(requests_per_second=2)._throttle.interval == pytest.approx(0.5)
     with pytest.raises(RateLimitError, match="exceeds the provider's limit"):
-        FredClient(requests_per_second=1.5)
+        FredClient(requests_per_second=2.5)
     with pytest.raises(ValueError, match="120 requests"):
-        FredClient(requests_per_second=0.6)
+        FredClient(requests_per_second=10)
+
+
+def test_the_api_limit_paces_requests(sleeps: list[float]) -> None:
+    """At the opted-in limit, requests go out every half second."""
+    session = FakeSession(*(FakeResponse(200, {"n": n}) for n in range(3)))
+    fred = _session_client(session, requests_per_second=2)
+    for _ in range(3):
+        fred._request("series")
+    assert len(sleeps) == 2
+    assert all(0.4 < s <= 0.5 for s in sleeps)
 
 
 def test_every_request_waits_its_turn(sleeps: list[float]) -> None:
@@ -864,6 +876,222 @@ def test_a_429_waits_a_full_minute(sleeps: list[float]) -> None:
     assert policy.wait(4, 429) == pytest.approx(60.0)
     assert policy.wait(1, 429, "90") == pytest.approx(90.0)
     assert policy.wait(1, 503) < 2.0
+
+
+# --------------------------------------------------------------------------- #
+# Whole releases (API version 2)
+# --------------------------------------------------------------------------- #
+# Pages modelled on the documented example of v2/release/observations and a
+# live answer for release 53 (December 2026): one object per series with its
+# metadata and observations, a series cut by a page boundary appearing on both
+# pages, ``has_more`` as a JSON boolean and ``next_cursor`` as "<id>,<date>".
+_SERVED = "Fri, 11 Dec 2026 12:00:00 GMT"
+
+
+def _v2_series(
+    series_id: str,
+    rows: list[tuple[str, str]],
+    units: str = "Billions of Dollars",
+    updated: str = "2026-09-30T12:59:40Z",
+) -> dict[str, Any]:
+    """One series object of a v2 answer."""
+    return {
+        "series_id": series_id,
+        "title": f"Title of {series_id}",
+        "frequency": "Quarterly",
+        "units": units,
+        "seasonal_adjustment": "Seasonally Adjusted Annual Rate",
+        "last_updated": updated,
+        "copyright_id": "public domain: citation requested",
+        "notes": "Notes.",
+        "observations": [{"date": d, "value": v} for d, v in rows],
+    }
+
+
+def _v2_page(
+    series: list[dict[str, Any]], cursor: str | None = None, *, served: str = _SERVED
+) -> FakeResponse:
+    """One v2 page, with the server's Date header."""
+    body: dict[str, Any] = {
+        "has_more": cursor is not None,
+        "release": {"release_id": 53, "name": "Gross Domestic Product"},
+        "series": series,
+    }
+    if cursor is not None:
+        body["next_cursor"] = cursor
+    resp = FakeResponse(200, body)
+    resp.headers["Date"] = served
+    return resp
+
+
+def _gdp_pages(updated: str = "2026-09-30T12:59:40Z") -> list[FakeResponse]:
+    """Two pages of release 53; GDP is cut by the page boundary."""
+    return [
+        _v2_page(
+            [
+                _v2_series("A191RL1Q225SBEA", [("2024-01-01", "1.6")], "Percent"),
+                _v2_series("GDP", [("2024-01-01", "28000.1")], updated=updated),
+            ],
+            "GDP,2024-04-01",
+        ),
+        _v2_page(
+            [
+                _v2_series("GDP", [("2024-04-01", "28500.2"), ("2024-07-01", ".")]),
+                _v2_series("GDPC1", [("2024-01-01", "23000.5")]),
+            ]
+        ),
+    ]
+
+
+def test_release_observations_pages_by_cursor() -> None:
+    """Pages chain by cursor, the key travels only in a Bearer header."""
+    session = FakeSession(*_gdp_pages())
+    fred = _session_client(session)
+    frame = fred.release_observations(53)
+    first, second = session.calls
+    assert first["url"] == "https://api.stlouisfed.org/fred/v2/release/observations"
+    assert first["params"] == [
+        ("release_id", "53"),
+        ("limit", "500000"),
+        ("format", "json"),
+    ]
+    assert ("next_cursor", "GDP,2024-04-01") in second["params"]
+    for call in session.calls:
+        assert call["headers"] == {"Authorization": f"Bearer {FAKE_KEY}"}
+        assert FAKE_KEY not in str(call["params"])
+    assert list(frame.columns) == ["series_id", "date", "value"]
+    assert frame["series_id"].tolist() == [
+        "A191RL1Q225SBEA",
+        "GDP",
+        "GDP",
+        "GDP",
+        "GDPC1",
+    ]
+    gdp = frame[frame["series_id"] == "GDP"]
+    assert gdp["date"].dt.strftime("%Y-%m-%d").tolist() == [
+        "2024-01-01",
+        "2024-04-01",
+        "2024-07-01",
+    ]
+    assert gdp["value"].iloc[0] == pytest.approx(28000.1)
+    assert pd.isna(gdp["value"].iloc[2])
+    assert str(frame["date"].dtype) == "datetime64[ns]"
+
+
+def test_release_observations_tidy_and_polars() -> None:
+    """The tidy units come from the same answer; polars on request."""
+    session = FakeSession(*_gdp_pages(), *_gdp_pages())
+    fred = _session_client(session)
+    tidy = fred.release_observations(53, tidy=True)
+    assert list(tidy.columns) == ["date", "series_id", "value", "unit"]
+    units = dict(zip(tidy["series_id"], tidy["unit"], strict=False))
+    assert units == {
+        "A191RL1Q225SBEA": "Percent",
+        "GDP": "Billions of Dollars",
+        "GDPC1": "Billions of Dollars",
+    }
+    assert len(session.calls) == 2  # no metadata requests
+    polars_frame = fred.release_observations(53, as_polars=True)
+    assert isinstance(polars_frame, pl.DataFrame)
+    assert polars_frame.height == 5
+
+
+def test_release_observations_rereads_an_updated_release(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A series updated after the read began makes the release be read again."""
+    session = FakeSession(*_gdp_pages(updated="2026-12-11T12:00:05Z"), *_gdp_pages())
+    fred = _session_client(session)
+    with caplog.at_level(logging.WARNING, logger="pyfred"):
+        frame = fred.release_observations(53)
+    assert len(session.calls) == 4
+    assert len(frame) == 5
+    assert "updated while it was read; reading it again (1 of 2)" in caplog.text
+
+
+def test_release_observations_spots_a_change_between_pages() -> None:
+    """A series whose last_updated differs between pages is a mid-read update."""
+    pages = _gdp_pages()
+    pages[1].json()["series"][0]["last_updated"] = "2026-10-30T12:00:00Z"
+    session = FakeSession(*pages, *_gdp_pages())
+    fred = _session_client(session)
+    assert len(fred.release_observations(53)) == 5
+    assert len(session.calls) == 4
+
+
+def test_release_observations_gives_up_on_a_moving_release() -> None:
+    """A release that keeps changing raises after three reads."""
+    later = "2026-12-11T13:00:00Z"
+    session = FakeSession(*(p for _ in range(3) for p in _gdp_pages(updated=later)))
+    fred = _session_client(session)
+    with pytest.raises(RuntimeError, match=r"kept being updated .*3 attempts"):
+        fred.release_observations(53)
+    assert len(session.calls) == 6
+
+
+def test_release_observations_without_date_header_uses_local_time() -> None:
+    """Without a Date header the local clock marks the start of the read."""
+    page = _v2_page([_v2_series("GDP", [("2024-01-01", "1")])])
+    del page.headers["Date"]
+    session = FakeSession(page)
+    assert len(_session_client(session).release_observations(53)) == 1
+
+
+def test_release_observations_errors() -> None:
+    """Bad ids, v2 error answers and malformed pages are clear errors."""
+    fred = _session_client(FakeSession())
+    for bad in (0, -1, "abc", True, None):
+        with pytest.raises(ValueError, match="positive integer"):
+            fred.release_observations(cast("int", bad))
+    no_cursor = _v2_page([])
+    no_cursor.json()["has_more"] = "true"
+    same_cursor = _v2_page([], "GDP,2024-01-01")
+    oops = _v2_page([])
+    oops.json()["series"] = "oops"
+    session = FakeSession(
+        FakeResponse(404, {"code": 404, "message": "The release does not exist."}),
+        FakeResponse(401, {"code": 401, "message": f"Bad key {FAKE_KEY}."}),
+        oops,
+        no_cursor,
+        same_cursor,
+        _v2_page([], "GDP,2024-01-01"),
+    )
+    fred = _session_client(session, max_retries=0)
+    with pytest.raises(
+        RuntimeError,
+        match=r"HTTP 404\) for v2/release/observations: The release does not exist\.",
+    ):
+        fred.release_observations(999999)
+    with pytest.raises(RuntimeError) as excinfo:
+        fred.release_observations(53)
+    assert FAKE_KEY not in str(excinfo.value)
+    with pytest.raises(RuntimeError, match="series is not a list"):
+        fred.release_observations(53)
+    with pytest.raises(RuntimeError, match="has_more without a new next_cursor"):
+        fred.release_observations(53)
+    with pytest.raises(RuntimeError, match="has_more without a new next_cursor"):
+        fred.release_observations(53)
+
+
+def test_v2_helpers() -> None:
+    """Flags may be text; a bad Date header is ignored."""
+    assert core._truthy(value=True)
+    assert core._truthy(" TRUE ")
+    assert not core._truthy("false")
+    assert not core._truthy(None)
+    resp = FakeResponse(200, {})
+    assert core._served_at(cast("requests.Response", resp)) is None
+    resp.headers["Date"] = "not a date"
+    assert core._served_at(cast("requests.Response", resp)) is None
+    resp.headers["Date"] = _SERVED
+    served = core._served_at(cast("requests.Response", resp))
+    assert served == pd.Timestamp("2026-12-11 12:00:00", tz="UTC")
+
+
+def test_user_agent_names_the_installed_version() -> None:
+    """The User-Agent carries the package version, not a stale constant."""
+    assert core._version() in core._USER_AGENT
+    assert core._version() != "0"
 
 
 # --------------------------------------------------------------------------- #
@@ -1013,6 +1241,23 @@ def test_cli_browsing(cli: Any, fake: FakeFred) -> None:
     assert json.loads(raw) == {"endpoint": "sources", "params": {"limit": "2"}}
     fire.Fire(cli, command=["raw", "tags/series", "--tag-names", "usa,m2"])
     assert fake.calls[-1][1] == {"tag_names": "usa;m2"}
+
+
+def test_cli_release_observations(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The bulk read prints a table or writes a file."""
+    monkeypatch.chdir(tmp_path)
+    session = FakeSession(*_gdp_pages(), *_gdp_pages())
+    monkeypatch.setattr(core, "FredClient", lambda: _session_client(session))
+    shown = fire.Fire(core._Cli, command=["release-observations", "53", "--tidy"])
+    assert "A191RL1Q225SBEA" in shown
+    assert "Percent" in shown
+    status = fire.Fire(
+        core._Cli, command=["release-observations", "53", "--out", "gdp.csv"]
+    )
+    assert "Wrote 5 rows" in status
+    assert (tmp_path / "outputs" / "gdp.csv").exists()
 
 
 def test_cli_observations_and_out(cli: Any, tmp_path: Path, fake: FakeFred) -> None:
