@@ -16,6 +16,9 @@ Exports:
     EARLIEST: The earliest real-time day (``1776-07-04``).
     LATEST: The latest real-time day (``9999-12-31``, "still current").
     BASE_URL: Root of the FRED API.
+    V2_URL: Root of FRED API version 2 (whole releases in bulk).
+    DEFAULT_RATE: The default request rate (one every 2 seconds).
+    RATE_LIMIT: FRED's request limit, the fastest rate allowed (120 a minute).
     KEY_ENV: The environment variable read for the API key.
     main: Entry point for the ``python-fire`` command-line interface.
 """
@@ -25,6 +28,7 @@ from __future__ import annotations
 from pyfred.core import (
     AGGREGATIONS,
     BASE_URL,
+    DEFAULT_RATE,
     EARLIEST,
     FREQUENCIES,
     KEY_ENV,
@@ -32,6 +36,7 @@ from pyfred.core import (
     OUTPUT_TYPES,
     RATE_LIMIT,
     UNITS,
+    V2_URL,
     FredClient,
     RateLimitError,
     main,
@@ -40,6 +45,7 @@ from pyfred.core import (
 __all__ = [
     "AGGREGATIONS",
     "BASE_URL",
+    "DEFAULT_RATE",
     "EARLIEST",
     "FREQUENCIES",
     "KEY_ENV",
@@ -47,6 +53,7 @@ __all__ = [
     "OUTPUT_TYPES",
     "RATE_LIMIT",
     "UNITS",
+    "V2_URL",
     "FredClient",
     "RateLimitError",
     "main",

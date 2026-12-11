@@ -25,6 +25,9 @@ first release. This wrapper handles the API's habits for you:
   and **frequency aggregation** (monthly to quarterly, daily to weekly, ...).
 - Reads **real-time data**: a series as of past vintages, its whole revision
   history, its initial releases, with the real-time period of every value.
+- Reads **every series of a release in bulk** through FRED's API version 2
+  (`release_observations`): all of GDP's 12,700 series in a few requests
+  instead of one request per series.
 - Returns the API's rows as typed frames (FRED's `.` for a missing value as
   NaN), or the **tidy long frame** shared by these wrappers, with each
   series' unit.
@@ -32,9 +35,9 @@ first release. This wrapper handles the API's habits for you:
   FRED's categories, releases and tags; calls any other endpoint raw.
 - Returns polars on request, exports to CSV/Excel/Parquet/JSON and keeps a
   CSV current with incremental upserts.
-- Keeps to FRED's request limit (one request every 2 seconds) and retries
-  throttled or failed calls. Nothing is cached on disk: every call goes to
-  the API.
+- Keeps to FRED's request limit (one request every 2 seconds by default, up
+  to FRED's 120 a minute on request) and retries throttled or failed calls.
+  Nothing is cached on disk: every call goes to the API.
 
 The API needs a free API key, which is treated as a secret throughout.
 
@@ -84,6 +87,9 @@ history = fred.observations(
 fred.vintage_dates("GDP", realtime_start="2024")
 as_of = fred.observations("GDP", vintage_dates=["2020-04-29", "2020-07-30"])
 first = fred.observations("GDP", start="2015", output_type=4)
+
+# Every series of a release at once (API v2): current values, with units
+gdp_release = fred.release_observations(53, tidy=True)
 
 # Categories, releases, tags, anything else
 fred.categories()  # the top level; fred.categories(13) for the children of 13
@@ -146,6 +152,28 @@ as_known = history[
     & (history["realtime_end"].isna() | (history["realtime_end"] >= day))
 ]
 ```
+
+### Whole releases (API version 2)
+
+`release_observations(release_id)` reads every series of a release through
+[`fred/v2/release/observations`](https://fred.stlouisfed.org/docs/api/fred/v2/release_observations.html):
+up to 500,000 observations a request, chained by FRED's cursor. Release 53
+(Gross Domestic Product: 12,715 series, 1.4 million observations) takes three
+requests and about 20 seconds; through `observations`, one request per series,
+it would take hours. The frame has the default or tidy shape of
+`observations`; the tidy `unit` comes from the same answer, with no extra
+requests.
+
+Version 2 has no options beyond the release: no observation dates,
+transformations, frequency aggregation or real-time (ALFRED) queries. It returns
+each series' current values; use `observations` for anything else.
+
+FRED may update a release while it is being read, so a read can mix old and new
+series. FRED's advice is to read the whole release again, and the client does
+that when a series' `last_updated` changes between pages or falls after the read
+began (by the server's clock). It tries up to three times, then raises
+`RuntimeError`. Version 2 takes the key in an `Authorization: Bearer` header, so
+the key never appears in the URL.
 
 ### Listings
 
@@ -230,19 +258,25 @@ reads it only from the environment, never from a flag.
 ## Request limits
 
 FRED allows [120 requests a minute per key](https://fred.stlouisfed.org/docs/api/fred/errors.html)
-before it answers 429, and may block a key that keeps exceeding it. The
+before it answers 429 (version 2: [2 a second](https://fred.stlouisfed.org/docs/api/fred/v2/errors.html)),
+and may block a key that keeps exceeding it. The
 [robots.txt](https://api.stlouisfed.org/robots.txt) of the API host sets
-`Crawl-delay: 2`. Both read 5 December 2026.
+`Crawl-delay: 2`. Read 5 and 11 December 2026.
 
-The client enforces the stricter of the two: one request every 2 seconds
-(`pyfred.RATE_LIMIT`). Every network request waits its turn, including each
-page of a listing and each retry. All clients in one
-process share this budget. Separate processes do not coordinate, and FRED
-counts per key, so two processes with one key can exceed the limit together.
+By default the client keeps to the stricter of the two: one request every 2
+seconds (`pyfred.DEFAULT_RATE`). FRED's own limit is the ceiling
+(`pyfred.RATE_LIMIT`). To use it, pass `requests_per_second` up to `2`:
 
-To go slower, pass a lower `requests_per_second` (e.g. `0.2`). `None` or `0`
-means the limit's rate; the throttle cannot be turned off, and a faster rate
-raises `pyfred.RateLimitError` when the client is built.
+```python
+fred = FredClient(requests_per_second=2)  # 120 a minute, FRED's documented limit
+```
+
+A faster rate raises `pyfred.RateLimitError` when the client is built. `None` or
+`0` means the default rate, and the throttle cannot be turned off. Every network
+request waits its turn, including each page of a listing and each retry. All
+clients in one process share one budget. Separate processes do not coordinate,
+and FRED counts per key, so two processes with one key can exceed the limit
+together. Stay at the default if you run several processes with one key.
 
 A 500, 502, 503 or 504 answer or a dropped connection is retried with
 exponential back-off (`max_retries`). FRED sends no `Retry-After`, so a 429
@@ -268,6 +302,8 @@ uv run pyfred-client observations GDP,GDPC1 --start 2000 --units pc1
 uv run pyfred-client observations DCOILWTICO --start 2024 --frequency m --aggregation-method eop --tidy
 uv run pyfred-client observations GDP --start 2019 --realtime-start 1776-07-04 --realtime-end 9999-12-31 --out gdp_vintages.parquet
 uv run pyfred-client observations GDP --vintage-dates 2020-04-29,2020-07-30 --out gdp_asof.xlsx
+
+uv run pyfred-client release-observations 53 --tidy --out gdp_release.parquet
 
 uv run pyfred-client raw release/dates --release-id 53 --limit 5
 uv run pyfred-client update-csv rates.csv DGS10,DGS2 --start 2020 --tidy

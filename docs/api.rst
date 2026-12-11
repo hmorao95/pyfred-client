@@ -51,6 +51,21 @@ Constants
 
    Root of the FRED API, ``https://api.stlouisfed.org/fred``.
 
+.. data:: pyfred.V2_URL
+
+   Root of FRED API version 2, ``https://api.stlouisfed.org/fred/v2``, used by
+   :meth:`pyfred.FredClient.release_observations`.
+
+.. data:: pyfred.DEFAULT_RATE
+
+   The default request rate, 0.5 a second (one request every 2 seconds, the
+   ``Crawl-delay`` of the API host).
+
+.. data:: pyfred.RATE_LIMIT
+
+   FRED's request limit, the fastest rate a client may ask for: 120 requests
+   a minute (2 a second for version 2).
+
 .. data:: pyfred.KEY_ENV
 
    ``FRED_API_KEY``, the environment variable read for the API key.

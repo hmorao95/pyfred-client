@@ -105,6 +105,27 @@ point says which.
   from the development machine (it was read through a fetch tool instead),
   so scripted access to it is not reliable.
 
+**Confirmed live, API version 2** (with a key, 11 December 2026):
+
+- `GET https://api.stlouisfed.org/fred/v2/release/observations?release_id=53&limit=3`
+  with `Authorization: Bearer <key>` answers `{"has_more": true,
+  "next_cursor": "A001RD3A086NBEA,1932-01-01", "release": {...}, "series":
+  [{"series_id", "title", "frequency", "units", "seasonal_adjustment",
+  "last_updated": "2026-09-30T12:59:40Z", "copyright_id", "notes",
+  "observations": [{"date", "value"}]}]}`. `has_more` is a JSON boolean
+  (the docs say a string, so `_truthy` accepts both). A series cut by a page
+  boundary appears on both pages. The answer carries a `Date` header; FRED
+  sends no rate-limit headers.
+- Errors are `{"code": 404, "message": "The release does not exist."}`, and
+  without the header `401` `"Missing or invalid credentials."`.
+- Release 53 in full (default `limit` 500,000): 12,715 series, 1,405,806
+  observations, three pages, about 20 s at 2 requests a second.
+- The docs: no date, transformation or real-time parameters; `last_updated`
+  may change while a release is read, and FRED advises reprocessing the
+  whole release then. `release_observations` re-reads (at most
+  `_V2_RESTARTS` times) when a series' stamp differs between pages or is no
+  earlier than the server's `Date` of the first answer.
+
 **From the documentation only** (not checked against a live answer):
 
 - Every endpoint takes `api_key` (32 lower-case letters and digits) and
@@ -141,10 +162,13 @@ point says which.
 - Errors are HTTP 400, 404, 423, 429 or 500 with
   `{"error_code": ..., "error_message": ...}`. Up to 120 requests a minute
   are allowed before a 429, and persistent excess can block a key; the
-  API host's robots.txt sets `Crawl-delay: 2`. `RATE_LIMIT` encodes both
-  (one request every 2 seconds); the shared throttle enforces it and cannot
-  be turned off or made faster. FRED sends no `Retry-After`, so a 429 is
-  retried only after a full minute (`_FredRetryPolicy`).
+  API host's robots.txt sets `Crawl-delay: 2`. `RATE_LIMIT` is FRED's
+  ceiling (120 a minute; v2 documents 2 a second, the same spacing);
+  `DEFAULT_RATE` is the polite default, the `Crawl-delay` (one request every
+  2 seconds), used when `requests_per_second` is `None` or `0`. Callers may
+  opt into any rate up to the ceiling, never beyond; the shared throttle
+  cannot be turned off. FRED sends no `Retry-After`, so a 429 is retried
+  only after a full minute (`_FredRetryPolicy`).
 
 **Decided:**
 
@@ -170,9 +194,11 @@ Keep live exploration small and polite: a few requests, one at a time.
   `interrogate` and the ruff `D`/`DOC` rules enforce this.
 - **Typing**: `mypy --strict` and `ty` must pass; annotate everything.
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff `EM`).
-- **HTTP**: every request goes through the single `FredClient._request` choke
-  point, which adds the key and `file_type`, handles retries and FRED
-  error messages. Tests mock that method (or put a fake session
+- **HTTP**: every request goes through `FredClient._get` (throttle, retries,
+  HTTP errors, transport-error redaction): v1 calls through `_request`, which
+  adds the key and `file_type`; v2 calls through `_request_v2`, which sends
+  the key as an `Authorization: Bearer` header and returns the server's
+  `Date`. Tests mock that method (or put a fake session
   underneath); never hit the network in the default test run.
 - **Secrets**: the API key travels as the `api_key` query parameter. It is
   added only to the parameters handed to the session: log lines and error
