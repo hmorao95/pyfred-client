@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 ### Changed
 
 - Pre-commit hooks are pinned to commit SHAs and also check `pyproject.toml`,
@@ -23,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   `__version__` is defined in `pyfred/__init__.py`. The `pyfred-client`
   console script now targets `pyfred.cli:cli`. Public imports from `pyfred`
   are unchanged.
+
+### Removed
+
+- The `pyfred.core` module, whose code moved to the modules listed
+  above. It was never documented; import from `pyfred` instead.
 
 ### Security
 
@@ -245,7 +252,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Network-mocked test suite with fixtures modelled on the documented
   examples, one opt-in live test (needs a key), Sphinx docs.
 
-[Unreleased]: https://github.com/hmorao95/pyfred-client/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/hmorao95/pyfred-client/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/hmorao95/pyfred-client/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/hmorao95/pyfred-client/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/hmorao95/pyfred-client/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/hmorao95/pyfred-client/compare/v0.1.3...v0.1.4
