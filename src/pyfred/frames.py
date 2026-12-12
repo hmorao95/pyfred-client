@@ -1,0 +1,254 @@
+"""
+Build the frames the client returns from FRED's answers.
+
+Typed listings, observation frames (one row per date and real-time period),
+the tidy shape and the last date of a stored extract. No HTTP requests.
+"""
+
+from __future__ import annotations
+
+import re  # Splits series ids, recognises vintage keys and dates.
+from typing import TYPE_CHECKING, Any
+
+import pandas as pd  # The tabular data type returned throughout.
+
+# Shared plumbing of the wrappers (logging, retries, frames, CLI).
+from wrapkit.frames import tidy_frame
+
+from pyfred.queries import _REALTIME, LATEST, UNITS
+
+if TYPE_CHECKING:
+    # Imported only for type checking; these names are used purely in annotations.
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+
+# A UTC offset given in hours only (FRED's ``2013-07-31 09:26:16-05``).
+_HOUR_OFFSET = re.compile(r"[+-]\d{2}$")
+
+# Typed columns of the listing frames (series, releases, categories, tags).
+_DAY_COLUMNS = (
+    "realtime_start",
+    "realtime_end",
+    "observation_start",
+    "observation_end",
+)
+_STAMP_COLUMNS = ("last_updated", "created")
+_INT_COLUMNS = ("popularity", "group_popularity", "series_count", "parent_id")
+
+
+# --------------------------------------------------------------------------- #
+# Frames
+# --------------------------------------------------------------------------- #
+def _days(values: pd.Series) -> pd.Series:
+    """
+    Parse FRED day strings; ``9999-12-31`` (still current) becomes NaT.
+
+    Args:
+        values (pd.Series): ``YYYY-MM-DD`` text.
+
+    Returns:
+        pd.Series: ``datetime64[ns]`` values.
+    """
+    text = values.astype("string")
+    return pd.to_datetime(
+        text.mask(text.eq(LATEST)), format="%Y-%m-%d", errors="coerce"
+    ).astype("datetime64[ns]")
+
+
+def _stamps(values: pd.Series) -> pd.Series:
+    """
+    Parse FRED timestamps (``2013-07-31 09:26:16-05``) to UTC.
+
+    Args:
+        values (pd.Series): The text.
+
+    Returns:
+        pd.Series: Time-zone aware UTC timestamps.
+    """
+    text = values.astype("string").str.strip()
+    text = text.where(~text.str.contains(_HOUR_OFFSET, na=False), text + "00")
+    return pd.to_datetime(text, format="%Y-%m-%d %H:%M:%S%z", errors="coerce", utc=True)
+
+
+def _numbers(values: pd.Series) -> pd.Series:
+    """
+    Parse observation values; FRED's ``"."`` (missing) becomes NaN.
+
+    Args:
+        values (pd.Series): The text values.
+
+    Returns:
+        pd.Series: float64 values.
+    """
+    return pd.to_numeric(values.mask(values.eq(".")), errors="coerce").astype("float64")
+
+
+def _listing(
+    items: Sequence[Mapping[str, Any]], id_name: str | None = None
+) -> pd.DataFrame:
+    """
+    Build a typed frame of series, releases, categories or tags.
+
+    Args:
+        items (Sequence[Mapping[str, Any]]): The decoded objects.
+        id_name (str | None): What to call their ``id`` (``series_id``, ...);
+            tags have none.
+
+    Returns:
+        pd.DataFrame: One row per object; days as timestamps (``9999-12-31``
+        as NaT), ``last_updated``/``created`` as UTC timestamps, counts as
+        nullable integers.
+    """
+    frame = pd.DataFrame(list(items))
+    if id_name:
+        frame = frame.rename(columns={"id": id_name})
+    for col in frame.columns:
+        if col in _DAY_COLUMNS:
+            frame[col] = _days(frame[col])
+        elif col in _STAMP_COLUMNS:
+            frame[col] = _stamps(frame[col])
+        elif col in _INT_COLUMNS:
+            frame[col] = pd.to_numeric(frame[col], errors="coerce").astype("Int64")
+    return frame
+
+
+def _observation_rows(
+    observations: Sequence[Mapping[str, Any]], series_id: str, output_type: int | None
+) -> pd.DataFrame:
+    """
+    Turn one series' observations into long rows.
+
+    Output types 1 and 4 answer one object per observation and real-time
+    period. Output types 2 and 3 answer one object per date with a key per
+    vintage (``GDP_20130731``, with a leading ``_`` for an id that starts with
+    a digit); each becomes a row whose real-time period is that vintage day.
+
+    Args:
+        observations (Sequence[Mapping[str, Any]]): The ``observations`` list.
+        series_id (str): The series.
+        output_type (int | None): The output type asked for.
+
+    Returns:
+        pd.DataFrame: Columns ``series_id``, ``date``, ``realtime_start``,
+        ``realtime_end``, ``value``, as text.
+    """
+    rows: list[tuple[Any, Any, Any, Any]] = []
+    if output_type in {2, 3}:
+        vintage = re.compile(rf"^_?{re.escape(series_id)}_(\d{{8}})$", re.IGNORECASE)
+        for obs in observations:
+            for key, value in obs.items():
+                if match := vintage.match(str(key)):
+                    day = f"{match[1][:4]}-{match[1][4:6]}-{match[1][6:]}"
+                    rows.append((obs.get("date"), day, day, value))
+    else:
+        rows = [
+            (
+                o.get("date"),
+                o.get("realtime_start"),
+                o.get("realtime_end"),
+                o.get("value"),
+            )
+            for o in observations
+        ]
+    frame = pd.DataFrame(rows, columns=["date", *_REALTIME, "value"], dtype=object)
+    frame.insert(0, "series_id", series_id)
+    return frame
+
+
+def _observation_frame(
+    parts: Sequence[pd.DataFrame], *, realtime: bool
+) -> pd.DataFrame:
+    """
+    Stack and type the observation rows of several series.
+
+    Args:
+        parts (Sequence[pd.DataFrame]): Rows from :func:`_observation_rows`.
+        realtime (bool): Keep the real-time period columns.
+
+    Returns:
+        pd.DataFrame: ``series_id``, ``date``, (``realtime_start``,
+        ``realtime_end``,) ``value``; sorted by series, date and real-time
+        start.
+    """
+    columns = ["series_id", "date", *(_REALTIME if realtime else ()), "value"]
+    frame = (
+        pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=columns)
+    )
+    frame = frame[columns].copy()
+    frame["series_id"] = frame["series_id"].astype("string")
+    for col in ("date", *(_REALTIME if realtime else ())):
+        frame[col] = _days(frame[col])
+    frame["value"] = _numbers(frame["value"])
+    order = ["series_id", "date", *(("realtime_start",) if realtime else ())]
+    return frame.sort_values(order, kind="stable").reset_index(drop=True)
+
+
+def _unit_label(base: str | None, units: str | None) -> str | None:
+    """
+    Describe the unit of transformed values.
+
+    Args:
+        base (str | None): The series' own unit (``Billions of Dollars``).
+        units (str | None): The ``units`` transformation, or ``None``.
+
+    Returns:
+        str | None: ``base`` for levels, otherwise the transformation with the
+        base in brackets (``Percent Change (Billions of Dollars)``).
+    """
+    if units in {None, "lin"}:
+        return base
+    label = UNITS[str(units)]
+    return f"{label} ({base})" if base else label
+
+
+def _tidy(
+    frame: pd.DataFrame, unit_of: Mapping[str, str | None], *, realtime: bool
+) -> pd.DataFrame:
+    """
+    Put an observation frame into the shared tidy shape.
+
+    Args:
+        frame (pd.DataFrame): From :func:`_observation_frame`.
+        unit_of (Mapping[str, str | None]): The unit of each series.
+        realtime (bool): Whether it has the real-time columns.
+
+    Returns:
+        pd.DataFrame: ``date``, ``series_id`` (``realtime_start``,
+        ``realtime_end``), ``value``, ``unit``.
+    """
+    dims = ["series_id", *(_REALTIME if realtime else ())]
+    long = frame.copy()
+    long["unit"] = long["series_id"].map(dict(unit_of))
+    tidy = tidy_frame(long, dims)
+    # tidy_frame makes every dimension text; the real-time days stay days.
+    for col in _REALTIME if realtime else ():
+        tidy[col] = pd.to_datetime(tidy[col]).astype("datetime64[ns]")
+    return tidy
+
+
+def _last_date(path: Path) -> pd.Timestamp | None:
+    """
+    Return the last stored date of the series that lags most in a CSV.
+
+    Args:
+        path (Path): The CSV.
+
+    Returns:
+        pd.Timestamp | None: The earliest of the series' last dates, or
+        ``None`` for a missing or empty file.
+
+    Raises:
+        ValueError: If the file has no ``series_id`` and ``date`` columns.
+    """
+    if not path.exists() or not path.stat().st_size:
+        return None
+    header = pd.read_csv(path, nrows=0).columns
+    if not {"series_id", "date"} <= set(header):
+        msg = f"{path} has no 'series_id' and 'date' columns; is it a FRED extract?"
+        raise ValueError(msg)
+    stored = pd.read_csv(path, usecols=["series_id", "date"], dtype=str).dropna()
+    if stored.empty:
+        return None
+    dates = pd.to_datetime(stored["date"], format="ISO8601")
+    return dates.groupby(stored["series_id"]).max().min()

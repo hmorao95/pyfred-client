@@ -18,11 +18,24 @@ to the API (FRED's terms prohibit storing its content); do not add one.
 
 Layout:
 
-- `src/pyfred/`: the package (`core.py` is the whole implementation;
-  `__init__.py` re-exports; `__main__.py` enables `python -m`).
-- `tests/`: network-mocked pytest suite, plus one test marked `live` (skipped
-  without `FRED_API_KEY`); `tests/fixtures/` holds small answers modelled on
-  the examples in the FRED API documentation (see below).
+- `src/pyfred/`: the package.
+  - `__init__.py`: re-exports the public API and holds `__version__`.
+  - `__main__.py`: only enables `python -m pyfred` (runs `cli.cli`).
+  - `cli.py`: the Fire CLI (`_Cli`, `main()`) and the console-script entry
+    point `cli()`.
+  - `client.py`: `FredClient`, the only module that makes HTTP requests
+    (`_request`, the key redaction, the retry policy), with `BASE_URL`,
+    `V2_URL`, `KEY_ENV`, `RATE_LIMIT` and `DEFAULT_RATE`.
+  - `exceptions.py`: wrapkit's `RateLimitError`, re-exported.
+  - `queries.py`: the argument checks and query parameters, with `UNITS`,
+    `FREQUENCIES`, `AGGREGATIONS`, `OUTPUT_TYPES`, `EARLIEST` and `LATEST`.
+  - `frames.py`: the typed listings, observation frames, the tidy shape and
+    the last date of a stored extract.
+- `tests/`: network-mocked pytest suite, one `test_<module>.py` per module,
+  plus `test_live.py` (one test marked `live`, skipped without
+  `FRED_API_KEY`). `fakes.py` holds the fake service and session;
+  `conftest.py` the shared fixtures. `tests/fixtures/` holds small answers
+  modelled on the examples in the FRED API documentation (see below).
 - `docs/`: Sphinx site (the Docs workflow builds it; Pages deploys only once
   the repo is public).
 - `outputs/`: default destination for CLI extracts (contents gitignored).
@@ -226,13 +239,13 @@ Keep live exploration small and polite: a few requests, one at a time.
   (autouse `sleeps`), with a fresh throttle history for every test.
 - An autouse fixture sets `FRED_API_KEY` to a fake key for every test except
   the live one.
-- Feed the fake FRED service in `tests/test_pyfred.py` (`FakeFred.request`,
+- Feed the fake FRED service in `tests/fakes.py` (`FakeFred.request`,
   which applies the observation-date bounds and pages by `limit`/`offset`) by
   monkeypatching `FredClient._request` (the `client` fixture), or pass a
   `FakeSession`.
 - New fixtures: keep them small, and say where they come from (a documented
   example or a live answer).
-- CLI tests drive fire directly: `fire.Fire(core._Cli, command=[...])`.
+- CLI tests drive fire directly: `fire.Fire(cli._Cli, command=[...])`.
 - Add tests for every new behavior; keep coverage healthy.
 
 ## Citation and data terms
@@ -279,9 +292,10 @@ committed or shipped in the package.
   once CI is green.
 - **Commit as the repo owner.** Do not skip hooks or bypass signing.
 - **Releasing** (SemVer): move the `[Unreleased]` changelog items under a new
-  version; bump the version in `pyproject.toml`, `CITATION.cff`, the README
-  citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
+  version; bump the version in `pyproject.toml`, `__version__` in
+  `src/pyfred/__init__.py`, `CITATION.cff`, the README citation and
+  `uv.lock` (`uv lock`); commit, push, wait for CI; then
   `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
 - Publishing: a published GitHub release triggers `.github/workflows/publish.yml` (uv build +
   `uv publish` via PyPI Trusted Publishing, environment `pypi`, no token). It checks that the
-  tag, `pyproject.toml` and `CITATION.cff` agree first. wrapkit comes from PyPI (`>=0.4,<0.5`).
+  tag, `pyproject.toml`, `__version__` and `CITATION.cff` agree first. wrapkit comes from PyPI (`>=0.4,<0.5`).

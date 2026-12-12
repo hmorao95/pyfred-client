@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - `CLAUDE.md` now only points to `AGENTS.md`, which gains guidance on writing
   for human readers and on code review. An `.editorconfig` and a
   pull-request template are added.
+- Code moved to the standard wrapper layout: `core.py` is split into
+  `cli.py` (the Fire CLI and `main`, plus a new `cli` entry point),
+  `client.py` (`FredClient` and its constants), `exceptions.py`
+  (`RateLimitError`), `queries.py` (argument checks, `UNITS`, `FREQUENCIES`,
+  `AGGREGATIONS`, `OUTPUT_TYPES`, `EARLIEST`, `LATEST`) and `frames.py`;
+  `__version__` is defined in `pyfred/__init__.py`. The `pyfred-client`
+  console script now targets `pyfred.cli:cli`. Public imports from `pyfred`
+  are unchanged.
 
 ### Security
 

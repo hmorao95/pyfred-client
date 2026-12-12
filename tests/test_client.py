@@ -1,269 +1,42 @@
-"""Unit tests for :mod:`pyfred`.
-
-The tests never touch the network: a small in-memory FRED service answers the
-client from fixtures modelled on the examples of the FRED API documentation
-(``tests/fixtures``; values are illustrative, ``"."`` rows were added to cover
-missing values, and the missing-key error is the one the API answered live).
-It is fed to the client by monkeypatching :meth:`FredClient._request` (the
-single HTTP choke point), or a fake ``requests.Session`` is put underneath it.
-"""
+"""Tests for pyfred.client; the network is faked throughout."""
 
 from __future__ import annotations
 
 import builtins
-import copy
 import json
 import logging
-import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
-import fire
 import pandas as pd
 import polars as pl
 import pytest
 import requests
 
+from fakes import (
+    FAKE_KEY,
+    SERVED,
+    FakeFred,
+    FakeResponse,
+    FakeSession,
+    gdp_pages,
+    load_fixture,
+    session_client,
+    v2_page,
+    v2_series,
+)
 from pyfred import (
     DEFAULT_RATE,
     EARLIEST,
     KEY_ENV,
     LATEST,
     RATE_LIMIT,
-    UNITS,
     FredClient,
     RateLimitError,
-    core,
+    frames,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-
-FIXTURES = Path(__file__).parent / "fixtures"
-
-# A fake key: 32 lower-case letters and digits, like a real one.
-FAKE_KEY = "0123456789abcdef0123456789abcdef"
-
-
-def _load(name: str) -> Any:
-    """Read one fixture."""
-    return json.loads((FIXTURES / name).read_text("utf-8"))
-
-
-# --------------------------------------------------------------------------- #
-# A fake FRED service
-# --------------------------------------------------------------------------- #
-_LISTS = {
-    "series/search": ("search_monetary.json", "seriess"),
-    "category/series": ("search_monetary.json", "seriess"),
-    "release/series": ("search_monetary.json", "seriess"),
-    "series/vintagedates": ("vintagedates_gnpca.json", "vintage_dates"),
-    "releases": ("releases.json", "releases"),
-    "tags": ("tags.json", "tags"),
-}
-
-
-def _series_meta(series_id: str, units: str) -> dict[str, Any]:
-    """The documented GNPCA metadata, renamed."""
-    answer = _load("series_gnpca.json")
-    answer["seriess"][0].update(id=series_id, units=units)
-    return cast("dict[str, Any]", answer)
-
-
-class FakeFred:
-    """An in-memory stand-in for the FRED API."""
-
-    def __init__(self) -> None:
-        """Set up the fake."""
-        self.series = {
-            "GNPCA": _load("series_gnpca.json"),
-            "GDP": _series_meta("GDP", "Billions of Dollars"),
-        }
-        plain = _load("observations_gnpca.json")["observations"]
-        self.observations: dict[str, list[dict[str, Any]]] = {
-            "GNPCA": plain,
-            "GDP": copy.deepcopy(plain),
-        }
-        self.vintages = _load("observations_gdp_vintages.json")["observations"]
-        self.by_vintage = _load("observations_gdp_by_vintage.json")["observations"]
-        self.calls: list[tuple[str, dict[str, str]]] = []
-
-    def observation_calls(self) -> list[dict[str, str]]:
-        """The parameters of the observation requests so far."""
-        return [p for e, p in self.calls if e == "series/observations"]
-
-    def request(self, endpoint: str, params: Any = ()) -> dict[str, Any]:
-        """Answer one request like the API would."""
-        query = dict(params)
-        self.calls.append((endpoint, query))
-        if endpoint == "series":
-            sid = query["series_id"]
-            if sid not in self.series:
-                msg = "FRED API error (HTTP 400) for series: Bad Request.  The series does not exist."
-                raise RuntimeError(msg)
-            return copy.deepcopy(self.series[sid])
-        if endpoint == "series/observations":
-            return self._observations(query)
-        if endpoint in _LISTS:
-            name, field = _LISTS[endpoint]
-            return self._page(_load(name), field, query)
-        unpaged: dict[str, Callable[[], Any]] = {
-            "category": lambda: _load("category_125.json"),
-            "category/children": lambda: _load("category_children_13.json"),
-            "release": lambda: {"releases": _load("releases.json")["releases"][1:]},
-        }
-        if endpoint in unpaged:
-            return cast("dict[str, Any]", unpaged[endpoint]())
-        return {"endpoint": endpoint, "params": query}
-
-    def _observations(self, query: dict[str, str]) -> dict[str, Any]:
-        """Answer an observation request, filtered by observation date."""
-        if query.get("output_type") in {"2", "3"}:
-            rows = self.by_vintage
-        elif {"realtime_start", "realtime_end", "vintage_dates"} & set(query):
-            rows = self.vintages
-        else:
-            rows = self.observations[query["series_id"]]
-        lower = query.get("observation_start", "0000")
-        upper = query.get("observation_end", "9999")
-        kept = [r for r in rows if lower <= r["date"] <= upper]
-        return self._page({"observations": kept}, "observations", query)
-
-    @staticmethod
-    def _page(
-        answer: dict[str, Any], field: str, query: dict[str, str]
-    ) -> dict[str, Any]:
-        """Cut one page out of a list answer."""
-        items = answer[field]
-        offset, limit = int(query.get("offset", 0)), int(query.get("limit", 1000))
-        return {
-            **answer,
-            "count": len(items),
-            "offset": offset,
-            "limit": limit,
-            field: copy.deepcopy(items[offset : offset + limit]),
-        }
-
-
-@pytest.fixture(autouse=True)
-def _close_cli_log_handlers() -> Iterator[None]:
-    """Remove the handlers a CLI run attached, so no log file stays open."""
-    yield
-    logger = logging.getLogger("pyfred")
-    for handler in list(logger.handlers):
-        if getattr(handler, core._CLI_HANDLER_FLAG, False):
-            logger.removeHandler(handler)
-            handler.close()
-    logger.setLevel(logging.NOTSET)
-
-
-@pytest.fixture(autouse=True)
-def _fake_key(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Put a fake key in the environment (except for the live test)."""
-    if request.node.get_closest_marker("live") is None:
-        monkeypatch.setenv(KEY_ENV, FAKE_KEY)
-
-
-@pytest.fixture
-def fake() -> FakeFred:
-    """The fake FRED service behind the ``client`` fixture."""
-    return FakeFred()
-
-
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, fake: FakeFred) -> FredClient:
-    """A client answered by the fake service."""
-    monkeypatch.setattr(
-        FredClient,
-        "_request",
-        lambda self, endpoint, params=(): fake.request(endpoint, params),
-    )
-    return FredClient(requests_per_second=None)
-
-
-# --------------------------------------------------------------------------- #
-# Arguments
-# --------------------------------------------------------------------------- #
-def test_ids_and_lists() -> None:
-    """Ids are split, upper-cased and deduplicated; tags keep their blanks."""
-    assert core._ids("gdp, unrate;GDP") == ["GDP", "UNRATE"]
-    assert core._ids(["dgs10", "dgs2"]) == ["DGS10", "DGS2"]
-    assert core._texts(10) == ["10"]
-    with pytest.raises(ValueError, match="No series id"):
-        core._ids(" ")
-    assert core._tag_list("usa; interest rate") == "usa;interest rate"
-    assert core._tag_list(["usa", "m2"]) == "usa;m2"
-    assert core._tag_list(None) is None
-    assert core._tag_list(";") is None
-
-
-@pytest.mark.parametrize(
-    ("value", "end", "expected"),
-    [
-        ("2024", False, "2024-01-01"),
-        ("2024", True, "2024-12-31"),
-        ("2024-Q2", True, "2024-06-30"),
-        ("2024-02", True, "2024-02-29"),
-        ("2024-06-15", True, "2024-06-15"),
-        ("2024-06-15T12:00", True, "2024-06-15"),
-        (LATEST, True, LATEST),
-        (EARLIEST, False, EARLIEST),
-        (pd.Timestamp("2024-03-01 10:00"), False, "2024-03-01"),
-        (pd.Timestamp("2024-03-01").date(), True, "2024-03-01"),
-        (None, True, None),
-    ],
-)
-def test_day(value: Any, *, end: bool, expected: str | None) -> None:
-    """Dates and periods become ISO days; an end covers its whole period."""
-    assert core._day(value, end=end) == expected
-
-
-def test_day_and_span_errors() -> None:
-    """Bad dates and reversed bounds are refused."""
-    with pytest.raises(ValueError, match="Cannot parse date '2024-02-30'"):
-        core._day("2024-02-30")
-    with pytest.raises(ValueError, match="Cannot parse period"):
-        core._day("someday")
-    with pytest.raises(ValueError, match="Observation start"):
-        core._span("2024-02", "2024-01", "Observation")
-
-
-def test_choices() -> None:
-    """Coded options are checked against the documented codes."""
-    assert core._choice("units", " PCH ", UNITS) == "pch"
-    assert core._choice("units", None, UNITS) is None
-    with pytest.raises(ValueError, match="Unknown units 'pct'"):
-        core._choice("units", "pct", UNITS)
-    assert core._output_type("2") == 2
-    assert core._output_type(None) is None
-    for bad in (5, "x"):
-        with pytest.raises(ValueError, match="Unknown output_type"):
-            core._output_type(bad)
-
-
-def test_vintages() -> None:
-    """Vintage dates are parsed, sorted and deduplicated."""
-    assert core._vintages("2020-02-01,2019-01-01, 2020-02-01") == [
-        "2019-01-01",
-        "2020-02-01",
-    ]
-    assert core._vintages(pd.Timestamp("2021-05-05")) == ["2021-05-05"]
-    assert core._vintages([pd.Timestamp("2021-05-05").date(), "2020"]) == [
-        "2020-01-01",
-        "2021-05-05",
-    ]
-    with pytest.raises(ValueError, match="vintage_dates is empty"):
-        core._vintages("")
-
-
-def test_is_realtime() -> None:
-    """Real-time mode follows the real-time options."""
-    assert not core._is_realtime({})
-    assert not core._is_realtime({"output_type": 1, "units": "pch"})
-    assert core._is_realtime({"output_type": "4"})
-    assert core._is_realtime({"vintage_dates": "2020-01-01"})
-    assert core._is_realtime({"realtime_end": LATEST})
+from pyfred import client as client_module
 
 
 # --------------------------------------------------------------------------- #
@@ -364,24 +137,6 @@ def test_observations_by_vintage(client: FredClient) -> None:
     assert frame["value"].isna().sum() == 1
 
 
-def test_observation_rows_with_leading_digit() -> None:
-    """A series id that starts with a digit gets a leading underscore."""
-    rows = core._observation_rows(
-        [{"date": "2020-01-01", "_4BIGEURORECP_20200105": "1.5", "other": "x"}],
-        "4BIGEURORECP",
-        3,
-    )
-    assert rows.to_dict("records") == [
-        {
-            "series_id": "4BIGEURORECP",
-            "date": "2020-01-01",
-            "realtime_start": "2020-01-05",
-            "realtime_end": "2020-01-05",
-            "value": "1.5",
-        }
-    ]
-
-
 def test_observations_empty(client: FredClient, fake: FakeFred) -> None:
     """No observations give an empty frame with the columns and dtypes."""
     fake.observations["GNPCA"] = []
@@ -397,7 +152,7 @@ def test_observations_page(
     client: FredClient, fake: FakeFred, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Long answers are paged by offset until the count is reached."""
-    monkeypatch.setattr(core, "_OBSERVATION_PAGE", 2)
+    monkeypatch.setattr(client_module, "_OBSERVATION_PAGE", 2)
     frame = client.observations("GNPCA")
     assert len(frame) == 5
     assert [c["offset"] for c in fake.observation_calls()] == ["0", "2", "4"]
@@ -419,7 +174,7 @@ def test_tidy_shape_and_units(client: FredClient, fake: FakeFred) -> None:
     assert set(pch["unit"]) == {"Percent Change (Billions of Dollars)"}
     log = client.observations("GDP", units="log", tidy=True)
     assert set(log["unit"]) == {"Natural Log (Billions of Dollars)"}
-    assert core._unit_label(None, "pch") == "Percent Change"
+    assert frames._unit_label(None, "pch") == "Percent Change"
 
 
 def test_tidy_realtime_keeps_days(client: FredClient) -> None:
@@ -594,58 +349,12 @@ def test_paged_rejects_bad_payload(
         client.search("x")
 
 
-# --------------------------------------------------------------------------- #
-# HTTP layer and the key
-# --------------------------------------------------------------------------- #
-class FakeResponse:
-    """A minimal stand-in for :class:`requests.Response`."""
-
-    def __init__(self, status: int, body: Any = None, text: str = "") -> None:
-        """Set up the fake."""
-        self.status_code = status
-        self._body = body
-        self.text = text if body is None else json.dumps(body)
-        self.reason = "Reason"
-        self.headers: dict[str, str] = {}
-
-    def json(self) -> Any:
-        """Return the decoded body, or fail like a non-JSON answer."""
-        if self._body is None:
-            msg = "not JSON"
-            raise ValueError(msg)
-        return self._body
-
-
-class FakeSession:
-    """Answers GETs from a queue of responses (or errors) and records the calls."""
-
-    def __init__(self, *responses: FakeResponse | Exception) -> None:
-        """Set up the fake."""
-        self.responses = list(responses)
-        self.calls: list[dict[str, Any]] = []
-        self.headers: dict[str, str] = {}
-
-    def get(self, url: str, **kwargs: Any) -> FakeResponse:
-        """Return (or raise) the next queued response."""
-        self.calls.append({"url": url, **kwargs})
-        answer = self.responses.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-
-def _session_client(session: FakeSession, **kwargs: Any) -> FredClient:
-    """Build a client on a fake session, at the default rate (sleeps are faked)."""
-    kwargs.setdefault("requests_per_second", None)
-    return FredClient(session=cast("requests.Session", session), **kwargs)
-
-
 def test_request_sends_key_and_always_calls_the_api() -> None:
     """The key goes only into the request; a repeat call asks the API again."""
     session = FakeSession(
         FakeResponse(200, {"seriess": []}), FakeResponse(200, {"seriess": []})
     )
-    fred = _session_client(session)
+    fred = session_client(session)
     assert fred._request("series", [("series_id", "GDP")]) == {"seriess": []}
     call = session.calls[0]
     assert call["url"] == "https://api.stlouisfed.org/fred/series"
@@ -682,7 +391,7 @@ def test_missing_key_is_a_clear_error(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_key_never_logged(caplog: pytest.LogCaptureFixture) -> None:
     """Log lines are built without the key; the filter masks any that quote it."""
     session = FakeSession(FakeResponse(200, {"ok": 1}))
-    fred = _session_client(session)
+    fred = session_client(session)
     with caplog.at_level(logging.DEBUG):
         fred._request("series", [("series_id", "GDP")])
         # As urllib3 logs a request URL, and a careless line in the package.
@@ -700,7 +409,7 @@ def test_error_answers_are_short_and_keyless() -> None:
     """Error answers become short messages without the key."""
     echo = {"error_code": 400, "error_message": f"Bad Request.  Bad key {FAKE_KEY}."}
     session = FakeSession(
-        FakeResponse(400, _load("error_no_key.json")),
+        FakeResponse(400, load_fixture("error_no_key.json")),
         FakeResponse(400, echo),
         FakeResponse(404, None, "<html>Not found</html>"),
         FakeResponse(403, None, ""),
@@ -709,7 +418,7 @@ def test_error_answers_are_short_and_keyless() -> None:
         FakeResponse(200, [1, 2]),
         FakeResponse(200, {"error_code": 400, "error_message": "Odd."}),
     )
-    fred = _session_client(session)
+    fred = session_client(session)
     with pytest.raises(
         RuntimeError,
         match=r"HTTP 400\) for series: Bad Request\. Variable api_key is not set\.",
@@ -741,7 +450,7 @@ def test_transport_errors_are_keyless(monkeypatch: pytest.MonkeyPatch) -> None:
         requests.ConnectionError(f"Max retries exceeded with url: {url}"),
         requests.exceptions.InvalidURL(f"bad url {url}"),
     )
-    fred = _session_client(session, max_retries=0)
+    fred = session_client(session, max_retries=0)
     with pytest.raises(requests.ConnectionError) as excinfo:
         fred._request("series", [("series_id", "GDP")])
     assert FAKE_KEY not in str(excinfo.value)
@@ -759,7 +468,7 @@ def test_retries_on_server_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         FakeResponse(503, {"error_code": 503, "error_message": "busy"}),
         FakeResponse(200, {"ok": 1}),
     )
-    fred = _session_client(session, max_retries=2)
+    fred = session_client(session, max_retries=2)
     assert fred._request("series") == {"ok": 1}
     assert len(session.calls) == 2
 
@@ -805,7 +514,7 @@ def test_opt_into_the_api_limit_but_not_beyond() -> None:
 def test_the_api_limit_paces_requests(sleeps: list[float]) -> None:
     """At the opted-in limit, requests go out every half second."""
     session = FakeSession(*(FakeResponse(200, {"n": n}) for n in range(3)))
-    fred = _session_client(session, requests_per_second=2)
+    fred = session_client(session, requests_per_second=2)
     for _ in range(3):
         fred._request("series")
     assert len(sleeps) == 2
@@ -815,7 +524,7 @@ def test_the_api_limit_paces_requests(sleeps: list[float]) -> None:
 def test_every_request_waits_its_turn(sleeps: list[float]) -> None:
     """Each request after the first waits its turn, a repeated one included."""
     session = FakeSession(*(FakeResponse(200, {"n": n}) for n in range(4)))
-    fred = _session_client(session)
+    fred = session_client(session)
     for n in range(3):
         assert fred._request("series", [("series_id", f"S{n}")]) == {"n": n}
     assert len(sleeps) == 2
@@ -832,7 +541,7 @@ def test_pages_wait_their_turn(sleeps: list[float]) -> None:
         FakeResponse(200, {"count": 5, "seriess": [{"id": "C"}, {"id": "D"}]}),
         FakeResponse(200, {"count": 5, "seriess": [{"id": "E"}]}),
     )
-    fred = _session_client(session)
+    fred = session_client(session)
     items = fred._paged("series/search", [("search_text", "x")], "seriess", 2)
     assert [item["id"] for item in items] == ["A", "B", "C", "D", "E"]
     assert len(session.calls) == 3
@@ -842,8 +551,8 @@ def test_pages_wait_their_turn(sleeps: list[float]) -> None:
 
 def test_clients_share_one_budget(sleeps: list[float]) -> None:
     """A second client's first request waits on the first client's request."""
-    first = _session_client(FakeSession(FakeResponse(200, {"ok": 1})))
-    second = _session_client(FakeSession(FakeResponse(200, {"ok": 2})))
+    first = session_client(FakeSession(FakeResponse(200, {"ok": 1})))
+    second = session_client(FakeSession(FakeResponse(200, {"ok": 2})))
     first._request("series")
     second._request("series")
     assert len(sleeps) == 1
@@ -856,7 +565,7 @@ def test_retries_wait_on_the_throttle(sleeps: list[float]) -> None:
         FakeResponse(503, {"error_code": 503, "error_message": "busy"}),
         FakeResponse(200, {"ok": 1}),
     )
-    fred = _session_client(session, max_retries=1)
+    fred = session_client(session, max_retries=1)
     assert fred._request("series") == {"ok": 1}
     backoff, turn = sleeps
     assert backoff < 2.0
@@ -869,84 +578,19 @@ def test_a_429_waits_a_full_minute(sleeps: list[float]) -> None:
         FakeResponse(429, {"error_code": 429, "error_message": "Too Many Requests."}),
         FakeResponse(200, {"ok": 1}),
     )
-    fred = _session_client(session, max_retries=1)
+    fred = session_client(session, max_retries=1)
     assert fred._request("series") == {"ok": 1}
     assert sleeps[0] == pytest.approx(60.0)
-    policy = core._FredRetryPolicy()
+    policy = client_module._FredRetryPolicy()
     assert policy.wait(4, 429) == pytest.approx(60.0)
     assert policy.wait(1, 429, "90") == pytest.approx(90.0)
     assert policy.wait(1, 503) < 2.0
 
 
-# --------------------------------------------------------------------------- #
-# Whole releases (API version 2)
-# --------------------------------------------------------------------------- #
-# Pages modelled on the documented example of v2/release/observations and a
-# live answer for release 53 (December 2026): one object per series with its
-# metadata and observations, a series cut by a page boundary appearing on both
-# pages, ``has_more`` as a JSON boolean and ``next_cursor`` as "<id>,<date>".
-_SERVED = "Fri, 11 Dec 2026 12:00:00 GMT"
-
-
-def _v2_series(
-    series_id: str,
-    rows: list[tuple[str, str]],
-    units: str = "Billions of Dollars",
-    updated: str = "2026-09-30T12:59:40Z",
-) -> dict[str, Any]:
-    """One series object of a v2 answer."""
-    return {
-        "series_id": series_id,
-        "title": f"Title of {series_id}",
-        "frequency": "Quarterly",
-        "units": units,
-        "seasonal_adjustment": "Seasonally Adjusted Annual Rate",
-        "last_updated": updated,
-        "copyright_id": "public domain: citation requested",
-        "notes": "Notes.",
-        "observations": [{"date": d, "value": v} for d, v in rows],
-    }
-
-
-def _v2_page(
-    series: list[dict[str, Any]], cursor: str | None = None, *, served: str = _SERVED
-) -> FakeResponse:
-    """One v2 page, with the server's Date header."""
-    body: dict[str, Any] = {
-        "has_more": cursor is not None,
-        "release": {"release_id": 53, "name": "Gross Domestic Product"},
-        "series": series,
-    }
-    if cursor is not None:
-        body["next_cursor"] = cursor
-    resp = FakeResponse(200, body)
-    resp.headers["Date"] = served
-    return resp
-
-
-def _gdp_pages(updated: str = "2026-09-30T12:59:40Z") -> list[FakeResponse]:
-    """Two pages of release 53; GDP is cut by the page boundary."""
-    return [
-        _v2_page(
-            [
-                _v2_series("A191RL1Q225SBEA", [("2024-01-01", "1.6")], "Percent"),
-                _v2_series("GDP", [("2024-01-01", "28000.1")], updated=updated),
-            ],
-            "GDP,2024-04-01",
-        ),
-        _v2_page(
-            [
-                _v2_series("GDP", [("2024-04-01", "28500.2"), ("2024-07-01", ".")]),
-                _v2_series("GDPC1", [("2024-01-01", "23000.5")]),
-            ]
-        ),
-    ]
-
-
 def test_release_observations_pages_by_cursor() -> None:
     """Pages chain by cursor, the key travels only in a Bearer header."""
-    session = FakeSession(*_gdp_pages())
-    fred = _session_client(session)
+    session = FakeSession(*gdp_pages())
+    fred = session_client(session)
     frame = fred.release_observations(53)
     first, second = session.calls
     assert first["url"] == "https://api.stlouisfed.org/fred/v2/release/observations"
@@ -980,8 +624,8 @@ def test_release_observations_pages_by_cursor() -> None:
 
 def test_release_observations_tidy_and_polars() -> None:
     """The tidy units come from the same answer; polars on request."""
-    session = FakeSession(*_gdp_pages(), *_gdp_pages())
-    fred = _session_client(session)
+    session = FakeSession(*gdp_pages(), *gdp_pages())
+    fred = session_client(session)
     tidy = fred.release_observations(53, tidy=True)
     assert list(tidy.columns) == ["date", "series_id", "value", "unit"]
     units = dict(zip(tidy["series_id"], tidy["unit"], strict=False))
@@ -1000,8 +644,8 @@ def test_release_observations_rereads_an_updated_release(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A series updated after the read began makes the release be read again."""
-    session = FakeSession(*_gdp_pages(updated="2026-12-11T12:00:05Z"), *_gdp_pages())
-    fred = _session_client(session)
+    session = FakeSession(*gdp_pages(updated="2026-12-11T12:00:05Z"), *gdp_pages())
+    fred = session_client(session)
     with caplog.at_level(logging.WARNING, logger="pyfred"):
         frame = fred.release_observations(53)
     assert len(session.calls) == 4
@@ -1011,10 +655,10 @@ def test_release_observations_rereads_an_updated_release(
 
 def test_release_observations_spots_a_change_between_pages() -> None:
     """A series whose last_updated differs between pages is a mid-read update."""
-    pages = _gdp_pages()
+    pages = gdp_pages()
     pages[1].json()["series"][0]["last_updated"] = "2026-10-30T12:00:00Z"
-    session = FakeSession(*pages, *_gdp_pages())
-    fred = _session_client(session)
+    session = FakeSession(*pages, *gdp_pages())
+    fred = session_client(session)
     assert len(fred.release_observations(53)) == 5
     assert len(session.calls) == 4
 
@@ -1022,8 +666,8 @@ def test_release_observations_spots_a_change_between_pages() -> None:
 def test_release_observations_gives_up_on_a_moving_release() -> None:
     """A release that keeps changing raises after three reads."""
     later = "2026-12-11T13:00:00Z"
-    session = FakeSession(*(p for _ in range(3) for p in _gdp_pages(updated=later)))
-    fred = _session_client(session)
+    session = FakeSession(*(p for _ in range(3) for p in gdp_pages(updated=later)))
+    fred = session_client(session)
     with pytest.raises(RuntimeError, match=r"kept being updated .*3 attempts"):
         fred.release_observations(53)
     assert len(session.calls) == 6
@@ -1031,22 +675,22 @@ def test_release_observations_gives_up_on_a_moving_release() -> None:
 
 def test_release_observations_without_date_header_uses_local_time() -> None:
     """Without a Date header the local clock marks the start of the read."""
-    page = _v2_page([_v2_series("GDP", [("2024-01-01", "1")])])
+    page = v2_page([v2_series("GDP", [("2024-01-01", "1")])])
     del page.headers["Date"]
     session = FakeSession(page)
-    assert len(_session_client(session).release_observations(53)) == 1
+    assert len(session_client(session).release_observations(53)) == 1
 
 
 def test_release_observations_errors() -> None:
     """Bad ids, v2 error answers and malformed pages are clear errors."""
-    fred = _session_client(FakeSession())
+    fred = session_client(FakeSession())
     for bad in (0, -1, "abc", True, None):
         with pytest.raises(ValueError, match="positive integer"):
             fred.release_observations(cast("int", bad))
-    no_cursor = _v2_page([])
+    no_cursor = v2_page([])
     no_cursor.json()["has_more"] = "true"
-    same_cursor = _v2_page([], "GDP,2024-01-01")
-    oops = _v2_page([])
+    same_cursor = v2_page([], "GDP,2024-01-01")
+    oops = v2_page([])
     oops.json()["series"] = "oops"
     session = FakeSession(
         FakeResponse(404, {"code": 404, "message": "The release does not exist."}),
@@ -1054,9 +698,9 @@ def test_release_observations_errors() -> None:
         oops,
         no_cursor,
         same_cursor,
-        _v2_page([], "GDP,2024-01-01"),
+        v2_page([], "GDP,2024-01-01"),
     )
-    fred = _session_client(session, max_retries=0)
+    fred = session_client(session, max_retries=0)
     with pytest.raises(
         RuntimeError,
         match=r"HTTP 404\) for v2/release/observations: The release does not exist\.",
@@ -1075,23 +719,23 @@ def test_release_observations_errors() -> None:
 
 def test_v2_helpers() -> None:
     """Flags may be text; a bad Date header is ignored."""
-    assert core._truthy(value=True)
-    assert core._truthy(" TRUE ")
-    assert not core._truthy("false")
-    assert not core._truthy(None)
+    assert client_module._truthy(value=True)
+    assert client_module._truthy(" TRUE ")
+    assert not client_module._truthy("false")
+    assert not client_module._truthy(None)
     resp = FakeResponse(200, {})
-    assert core._served_at(cast("requests.Response", resp)) is None
+    assert client_module._served_at(cast("requests.Response", resp)) is None
     resp.headers["Date"] = "not a date"
-    assert core._served_at(cast("requests.Response", resp)) is None
-    resp.headers["Date"] = _SERVED
-    served = core._served_at(cast("requests.Response", resp))
+    assert client_module._served_at(cast("requests.Response", resp)) is None
+    resp.headers["Date"] = SERVED
+    served = client_module._served_at(cast("requests.Response", resp))
     assert served == pd.Timestamp("2026-12-11 12:00:00", tz="UTC")
 
 
 def test_user_agent_names_the_installed_version() -> None:
     """The User-Agent carries the package version, not a stale constant."""
-    assert core._version() in core._USER_AGENT
-    assert core._version() != "0"
+    assert client_module._version() in client_module._USER_AGENT
+    assert client_module._version() != "0"
 
 
 # --------------------------------------------------------------------------- #
@@ -1203,206 +847,4 @@ def test_update_csv_empty_files(client: FredClient, tmp_path: Path) -> None:
     path.write_text("")
     assert len(client.update_csv(path, "GNPCA")) == 5
     path.write_text("series_id,date,value\n")
-    assert core._last_date(path) is None
-
-
-# --------------------------------------------------------------------------- #
-# Command line
-# --------------------------------------------------------------------------- #
-@pytest.fixture
-def cli(client: FredClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
-    """The CLI class, building the fake-backed client, run from ``tmp_path``."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(core, "FredClient", lambda: client)
-    return core._Cli
-
-
-def test_cli_browsing(cli: Any, fake: FakeFred) -> None:
-    """Listings print without long notes."""
-    listing = fire.Fire(cli, command=["series", "GNPCA,GDP"])
-    assert "Real Gross National Product" in listing
-    assert "BEA Account Code" not in listing
-    found = fire.Fire(
-        cli, command=["search", "monetary", "--tags", "usa;m2", "--max-results", "1"]
-    )
-    assert "MSIM2" in found
-    assert fake.calls[-1][1]["tag_names"] == "usa;m2"
-    assert "1958-12-21" in fire.Fire(cli, command=["vintage-dates", "GNPCA"])
-    assert "Trade Balance" in fire.Fire(cli, command=["category", "125"])
-    assert "Exports" in fire.Fire(cli, command=["categories", "13"])
-    assert "MSIALLP" in fire.Fire(cli, command=["category-series", "125"])
-    assert "Advance Monthly Sales" in fire.Fire(cli, command=["releases"])
-    assert "Gross Domestic Product" in fire.Fire(cli, command=["release", "53"])
-    assert "MSIM1P" in fire.Fire(
-        cli, command=["release-series", "53", "--max-results", "5"]
-    )
-    assert "nation" in fire.Fire(cli, command=["tags", "--tag-group-id", "geot"])
-    raw = fire.Fire(cli, command=["raw", "sources", "--limit", "2"])
-    assert json.loads(raw) == {"endpoint": "sources", "params": {"limit": "2"}}
-    fire.Fire(cli, command=["raw", "tags/series", "--tag-names", "usa,m2"])
-    assert fake.calls[-1][1] == {"tag_names": "usa;m2"}
-
-
-def test_cli_release_observations(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The bulk read prints a table or writes a file."""
-    monkeypatch.chdir(tmp_path)
-    session = FakeSession(*_gdp_pages(), *_gdp_pages())
-    monkeypatch.setattr(core, "FredClient", lambda: _session_client(session))
-    shown = fire.Fire(core._Cli, command=["release-observations", "53", "--tidy"])
-    assert "A191RL1Q225SBEA" in shown
-    assert "Percent" in shown
-    status = fire.Fire(
-        core._Cli, command=["release-observations", "53", "--out", "gdp.csv"]
-    )
-    assert "Wrote 5 rows" in status
-    assert (tmp_path / "outputs" / "gdp.csv").exists()
-
-
-def test_cli_observations_and_out(cli: Any, tmp_path: Path, fake: FakeFred) -> None:
-    """Observations print, or are written to outputs/."""
-    text = fire.Fire(
-        cli,
-        command=[
-            "observations",
-            "GNPCA,GDP",
-            "--start",
-            "1930",
-            "--end",
-            "1931",
-            "--units",
-            "pch",
-        ],
-    )
-    assert "1930-01-01" in text
-    params = fake.observation_calls()[-1]
-    assert params["observation_start"] == "1930-01-01"
-    assert params["observation_end"] == "1931-12-31"
-    status = fire.Fire(
-        cli,
-        command=[
-            "observations",
-            "GDP",
-            "--vintage-dates",
-            "2013-06-26,2013-07-31",
-            "--tidy",
-            "--out",
-            "gdp.csv",
-        ],
-    )
-    assert status == f"Wrote 5 rows -> {Path('outputs') / 'gdp.csv'}"
-    assert fake.observation_calls()[-1]["vintage_dates"] == "2013-06-26,2013-07-31"
-    assert "unit" in pd.read_csv(tmp_path / "outputs" / "gdp.csv").columns
-    fire.Fire(cli, command=["series", "GNPCA", "--out", "meta.json"])
-    assert "notes" in json.loads((tmp_path / "outputs" / "meta.json").read_text())[0]
-
-
-def test_cli_update_csv(cli: Any, fake: FakeFred) -> None:
-    """The look-back applies on later runs, not --start."""
-    command = [
-        "update-csv",
-        "gnp.csv",
-        "GNPCA",
-        "--start",
-        "1929",
-        "--lookback-days",
-        "365",
-    ]
-    status = fire.Fire(cli, command=command)
-    assert status == f"Wrote 5 new/revised rows -> {Path('outputs') / 'gnp.csv'}"
-    assert fake.observation_calls()[-1]["observation_start"] == "1929-01-01"
-    status = fire.Fire(cli, command=[*command, "--units", "lin"])
-    assert status.startswith("Wrote 0 new/revised rows")
-    assert (
-        fake.observation_calls()[-1]["observation_start"] == "1932-01-02"
-    )  # 1932 is a leap year
-    fire.Fire(
-        cli, command=["update-csv", "rt.csv", "GDP", "--realtime-start", EARLIEST]
-    )
-    assert fake.observation_calls()[-1]["realtime_start"] == EARLIEST
-
-
-@pytest.mark.parametrize("content", ["", "series_id,date,value\n"])
-def test_cli_update_csv_start_on_empty_file(
-    cli: Any, fake: FakeFred, tmp_path: Path, content: str
-) -> None:
-    """A zero-byte or header-only CSV is still a first run: --start applies."""
-    target = tmp_path / "outputs" / "gnp.csv"
-    target.parent.mkdir()
-    target.write_text(content)
-    fire.Fire(cli, command=["update-csv", "gnp.csv", "GNPCA", "--start", "1930"])
-    assert fake.observation_calls()[-1]["observation_start"] == "1930-01-01"
-
-
-def test_main_turns_errors_into_exit_code(
-    cli: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """An expected error prints one line and exits with code 1."""
-    monkeypatch.setattr(
-        sys, "argv", ["pyfred-client", "observations", "GDP", "--units", "pct"]
-    )
-    with pytest.raises(SystemExit) as excinfo:
-        core.main()
-    assert excinfo.value.code == 1
-    assert "Error: Unknown units 'pct'" in capsys.readouterr().err
-
-
-def test_main_without_key(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
-    """The CLI without a key says how to set one."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv(KEY_ENV)
-    monkeypatch.setattr(sys, "argv", ["pyfred-client", "series", "GDP"])
-    with pytest.raises(SystemExit):
-        core.main()
-    assert "Error: No FRED API key" in capsys.readouterr().err
-
-
-def test_main_runs_and_logs_to_file_without_key(
-    cli: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The log file records the run, never the key."""
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["x", "observations", "GNPCA", "--log-file", "run.log", "--log-level", "info"],
-    )
-    core.main()
-    logging.getLogger("pyfred").debug("GET /fred/series?api_key=%s", FAKE_KEY)
-    log = (tmp_path / "outputs" / "run.log").read_text("utf-8")
-    assert "Fetched 5 observations of GNPCA" in log
-    assert FAKE_KEY not in log
-
-
-# --------------------------------------------------------------------------- #
-# Packaging
-# --------------------------------------------------------------------------- #
-def test_version_matches_citation() -> None:
-    """The version in pyproject.toml and CITATION.cff agree."""
-    root = Path(__file__).resolve().parents[1]
-    pyproject = (root / "pyproject.toml").read_text("utf-8")
-    citation = (root / "CITATION.cff").read_text("utf-8")
-    version = pyproject.split('version = "', 1)[1].split('"', 1)[0]
-    assert f'version: "{version}"' in citation
-
-
-# --------------------------------------------------------------------------- #
-# Live smoke test (opt in with -m live; needs FRED_API_KEY)
-# --------------------------------------------------------------------------- #
-@pytest.mark.live
-def test_live_gdp_and_vintages() -> None:
-    """Live GDP observations, a transformation and its first vintages."""
-    if not os.environ.get(KEY_ENV):
-        pytest.skip(f"{KEY_ENV} is not set")
-    fred = FredClient()
-    gdp = fred.observations("GDP", start="2020", end="2020", units="pch", tidy=True)
-    assert len(gdp) == 4
-    assert gdp["unit"].str.startswith("Percent Change").all()
-    vintages = fred.vintage_dates("GDP", realtime_end="1992-12-31")
-    assert not vintages.empty
-    first = fred.observations(
-        "GDP", start="1991", end="1991", vintage_dates=vintages["vintage_date"].iloc[:1]
-    )
-    assert {"realtime_start", "realtime_end"} <= set(first.columns)
+    assert frames._last_date(path) is None

@@ -1,11 +1,13 @@
 # pyfred-client
 
 [![Tests](https://github.com/hmorao95/pyfred-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pyfred-client/actions/workflows/ci.yml)
+[![Docs](https://github.com/hmorao95/pyfred-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/pyfred-client/actions/workflows/docs.yml)
 [![PyPI](https://img.shields.io/pypi/v/pyfred-client.svg)](https://pypi.org/project/pyfred-client/)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
+[![zizmor](https://img.shields.io/badge/%F0%9F%8C%88-zizmor-white?labelColor=white)](https://zizmor.sh/)
 [![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -341,6 +343,47 @@ uv run pyfred-client update-csv rates.csv DGS10 --log-file fred.log
 `--log-level` takes `debug`, `info`, `warning` (the default, which keeps the
 CLI quiet) or `error`. When a command fails, the full traceback goes to the log
 (visible with `--log-level debug`, always kept in `--log-file`).
+
+## Layout
+
+<!-- docs-layout-start -->
+
+The package follows the [layout shared by every wrapkit-based
+wrapper](https://github.com/hmorao95/wrapkit#wrapper-layout): `client.py` is
+the only module that makes HTTP requests and `cli.py` holds the command line
+and its entry point `pyfred.cli:cli`.
+
+```text
+src/pyfred/
+  __init__.py         Public package interface for `pyfred`.
+  __main__.py         Run the command-line interface as `python -m pyfred`.
+  cli.py              Command-line interface for `pyfred`, built with
+                      python-fire.
+  client.py           Client and helpers for the St. Louis Fed's FRED and
+                      ALFRED API.
+  exceptions.py       Exception types raised by pyfred.
+  frames.py           Build the frames the client returns from FRED's answers.
+  queries.py          Check the arguments callers give and build FRED's query
+                      parameters.
+tests/
+  conftest.py         Shared pytest fixtures.
+  fakes.py            Fakes shared by the tests.
+  test_cli.py         Tests for pyfred.cli; the network is faked throughout.
+  test_client.py      Tests for pyfred.client; the network is faked throughout.
+  test_exceptions.py  Tests for pyfred.exceptions.
+  test_frames.py      Tests for pyfred.frames.
+  test_init.py        Tests for the package interface: exports and versions.
+  test_live.py        Live smoke test against the real FRED API (run with -m
+                      live).
+  test_main.py        Tests for python -m pyfred.
+  test_queries.py     Tests for pyfred.queries: argument checks and query
+                      parameters.
+  fixtures/           Recorded or synthetic answers; NOTICE.md gives their
+                      source.
+docs/                 Sphinx site.
+```
+
+<!-- docs-layout-end -->
 
 ## Development
 
