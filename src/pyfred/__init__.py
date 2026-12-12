@@ -4,8 +4,10 @@ Public package interface for :mod:`pyfred`.
 This package wraps the FRED and ALFRED API of the Federal Reserve Bank of
 St. Louis: hundreds of thousands of economic time series, each with its
 history of revisions (vintages), organised by categories, releases and tags.
-The implementation lives in :mod:`pyfred.core`; the names most callers need
-are re-exported here, so ``from pyfred import FredClient`` is enough.
+The client lives in :mod:`pyfred.client`, the argument checks and constants
+in :mod:`pyfred.queries` and the command line in :mod:`pyfred.cli`; the names
+most callers need are re-exported here, so ``from pyfred import FredClient``
+is enough.
 
 Exports:
     FredClient: The client for series, observations, vintages and listings.
@@ -25,22 +27,26 @@ Exports:
 
 from __future__ import annotations
 
-from pyfred.core import (
-    AGGREGATIONS,
+from pyfred.cli import main
+from pyfred.client import (
     BASE_URL,
     DEFAULT_RATE,
-    EARLIEST,
-    FREQUENCIES,
     KEY_ENV,
-    LATEST,
-    OUTPUT_TYPES,
     RATE_LIMIT,
-    UNITS,
     V2_URL,
     FredClient,
-    RateLimitError,
-    main,
 )
+from pyfred.exceptions import RateLimitError
+from pyfred.queries import (
+    AGGREGATIONS,
+    EARLIEST,
+    FREQUENCIES,
+    LATEST,
+    OUTPUT_TYPES,
+    UNITS,
+)
+
+__version__ = "0.3.0"
 
 __all__ = [
     "AGGREGATIONS",

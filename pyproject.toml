@@ -29,7 +29,9 @@ Issues = "https://github.com/hmorao95/pyfred-client/issues"
 "Data source" = "https://fred.stlouisfed.org/docs/api/fred/"
 
 [project.scripts]
-pyfred-client = "pyfred.core:main"
+# cli(), not main() directly: the console-script wrapper passes the entry
+# point's return value to sys.exit; cli() returns None and sets UTF-8 pipes.
+pyfred-client = "pyfred.cli:cli"
 
 [dependency-groups]
 dev = [

@@ -1,14 +1,10 @@
 """
-Module entry point enabling ``python -m pyfred``.
+Run the command-line interface as ``python -m pyfred``.
 
-Running the package as a module delegates to :func:`pyfred.core.main`, which
-launches the Fire-generated command-line interface, the same as the
-``pyfred-client`` console script.
+The ``pyfred-client`` console script runs the same :func:`pyfred.cli.cli`.
 """
 
-from __future__ import annotations
-
-from pyfred.core import main
+from pyfred.cli import cli
 
 if __name__ == "__main__":
-    main()
+    cli()
