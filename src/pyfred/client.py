@@ -32,6 +32,9 @@ This module hides that behind a small, typed client. :class:`FredClient`:
 The API key is a secret that travels in the query string: it is never logged
 and never quoted in an error message.
 
+The session, the User-Agent, the timeout, the throttle, the retries and the
+masking of the key come from :class:`wrapkit.client.BaseClient`.
+
 Data source (a free API key is required):
     https://fred.stlouisfed.org/docs/api/fred/
 
@@ -45,21 +48,19 @@ Example:
 
 from __future__ import annotations
 
-import os  # Reads the API key from the environment.
 from email.utils import parsedate_to_datetime  # Reads the HTTP Date header.
-from importlib import metadata  # The installed version, for the User-Agent.
 from pathlib import Path  # Cross-platform paths for the outputs.
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload, override
 
 import pandas as pd  # The tabular data type returned throughout.
-import requests  # HTTP client for the FRED API.
 
-# Shared plumbing of the wrappers (logging, retries, frames, CLI).
+# Shared plumbing of the wrappers (the client base, logging, frames, CLI).
+from wrapkit.client import BaseClient
 from wrapkit.frames import as_polars as _to_polars
-from wrapkit.http import RateLimit, RetryPolicy, Throttle, get_with_retries, user_agent
+from wrapkit.http import RateLimit, RetryPolicy
 from wrapkit.incremental import read_existing, select_new, upsert
 from wrapkit.io import write_frame
-from wrapkit.log import RedactFilter, loggable, package_logger
+from wrapkit.log import RedactFilter, package_logger
 
 from pyfred.frames import (
     _days,
@@ -91,6 +92,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     import polars as pl
+    import requests
     from wrapkit.io import FrameFormat
 
 # Package name.
@@ -108,25 +110,6 @@ V2_URL = f"{BASE_URL}/v2"
 
 #: Environment variable read for the API key.
 KEY_ENV = "FRED_API_KEY"
-
-
-def _version() -> str:
-    """
-    Return the installed version of this distribution.
-
-    Returns:
-        str: The version, or ``"0"`` when the package is not installed.
-    """
-    try:
-        return metadata.version(_DIST)
-    except metadata.PackageNotFoundError:  # pragma: no cover - not installed
-        return "0"
-
-
-# Browser-like User-Agent naming this project and its version.
-_USER_AGENT = user_agent(
-    "pyfred-client", _version(), "https://github.com/hmorao95/pyfred-client"
-)
 
 # The query parameter that carries the key.
 _KEY_PARAM = "api_key"
@@ -200,22 +183,23 @@ _V2_RESTARTS = 2
 # them silent until an application (or the CLI) attaches a handler.
 _log = package_logger(_PACKAGE)
 
-# Masks ``api_key=<value>`` and every registered key in any log record, on the
-# package logger and on the HTTP loggers (urllib3 logs full URLs at DEBUG).
-_REDACT = RedactFilter([_KEY_PARAM]).install(_PACKAGE)
+# Masks ``api_key=<value>`` and every key in use in the error messages the
+# client builds; not installed on a logger (BaseClient does that).
+_REDACT = RedactFilter([_KEY_PARAM])
 
 
 # --------------------------------------------------------------------------- #
 # Client
 # --------------------------------------------------------------------------- #
-class FredClient:  # ruff: ignore[too-many-public-methods] - one method per FRED endpoint
+class FredClient(BaseClient):
     """
     Client for the FRED and ALFRED API of the Federal Reserve Bank of St. Louis.
 
     One instance describes, searches and browses series and reads their
     observations (current or as of past vintages) into typed DataFrames,
-    paging for you. Network access, retries, the throttle and the API key
-    are handled internally; every call goes to the API.
+    paging for you. Network access (the session, closed by ``close()`` or a
+    ``with`` block when the client created it), retries, the throttle and
+    the API key are handled internally; every call goes to the API.
 
     Args:
         api_key (str | None): FRED API key (free, from
@@ -231,8 +215,29 @@ class FredClient:  # ruff: ignore[too-many-public-methods] - one method per FRED
             cannot be turned off.
         max_retries (int): Retries after a 429/5xx answer or a dropped
             connection, with exponential back-off; a 429 waits a full minute.
-        session (requests.Session | None): Optional pre-configured session.
+        session (requests.Session | None): Optional pre-configured session;
+            a User-Agent it sets is kept.
     """
+
+    distribution = _DIST
+    project_url = "https://github.com/hmorao95/pyfred-client"
+    default_base_url = BASE_URL
+    default_timeout = 60.0
+    rate_limit = RATE_LIMIT
+    # None or 0 means the polite default, never "no throttle" nor the ceiling.
+    default_rate = DEFAULT_RATE
+    # Shared by every client in the process: one budget per host.
+    throttle_key = _RATE_KEY
+    retry_policy = _FredRetryPolicy()
+    logger = _log
+    error_class = RuntimeError
+    key_env = KEY_ENV
+    # The key travels in this query parameter (API version 1): it is left out
+    # of the request log line and masked in any log record or error.
+    key_params = (_KEY_PARAM,)
+    # A caller's session keeps a User-Agent of its own, as it always has; the
+    # client's is sent otherwise.
+    force_user_agent = False
 
     def __init__(
         self,
@@ -259,55 +264,102 @@ class FredClient:  # ruff: ignore[too-many-public-methods] - one method per FRED
             ValueError: If no API key is given or set in ``FRED_API_KEY``
                 (and ``RateLimitError``, a ``ValueError``, if
                 ``requests_per_second`` is faster than :data:`RATE_LIMIT`).
+        """  # ruff: ignore[docstring-extraneous-exception] - raised by _resolve_key and the throttle, through BaseClient
+        super().__init__(
+            api_key=api_key,
+            timeout=timeout,
+            requests_per_second=requests_per_second,
+            max_retries=max_retries,
+            session=session,
+        )
+        # FRED's error answers can quote the key: it is masked in the messages
+        # built from them (BaseClient's own filter covers the log records).
+        _REDACT.register(self._api_key)
+        # Per-process memo of series metadata, for the tidy units.
+        self._meta: dict[str, dict[str, Any]] = {}
+
+    # ------------------------------------------------------------------ #
+    # HTTP
+    # ------------------------------------------------------------------ #
+    @override
+    def _resolve_key(self, api_key: str | None) -> str | None:
         """
-        key = (api_key if api_key is not None else os.environ.get(KEY_ENV, "")).strip()
-        if not key:
+        Return the API key (``api_key``, else ``FRED_API_KEY``), stripped.
+
+        Args:
+            api_key (str | None): The ``api_key`` argument.
+
+        Returns:
+            str | None: The key; never ``None``.
+
+        Raises:
+            ValueError: If there is no key (blank counts as none).
+        """
+        key = super()._resolve_key(api_key)
+        if key is None:
             msg = (
                 f"No FRED API key: pass FredClient(api_key=...) or set the {KEY_ENV} "
                 "environment variable. Keys are free: "
                 "https://fredaccount.stlouisfed.org/apikeys"
             )
             raise ValueError(msg)
-        self._api_key = key
-        # Belt and braces: log lines are built without the key, but should one
-        # ever quote it (urllib3 logs full URLs), it is masked.
-        _REDACT.register(key)
-        self.timeout = timeout
-        self._policy = _FredRetryPolicy(max_retries=max_retries)
-        if session is None:
-            session = requests.Session()
-            session.headers["User-Agent"] = _USER_AGENT
-        self.session = session
-        # Shared by every client in the process: one budget per host. None or
-        # 0 means the polite default, never "no throttle" nor the ceiling.
-        self._throttle = Throttle(
-            requests_per_second or DEFAULT_RATE, _log, limit=RATE_LIMIT, key=_RATE_KEY
-        )
-        # Per-process memo of series metadata, for the tidy units.
-        self._meta: dict[str, dict[str, Any]] = {}
+        return key
 
-    def __repr__(self) -> str:
+    @override
+    def _check(self, resp: requests.Response, label: str) -> None:
         """
-        Describe the client without revealing the API key.
+        Turn an HTTP error answer into a short, keyless ``RuntimeError``.
+
+        Args:
+            resp (requests.Response): The answer.
+            label (str): Secret-free name of the request.
+
+        Raises:
+            RuntimeError: If the API answers with an HTTP error status.
+        """
+        if resp.status_code >= 400:  # ruff: ignore[magic-value-comparison] - HTTP error statuses
+            msg = f"FRED API error (HTTP {resp.status_code}) for {label}: {_error_text(resp)}"
+            raise RuntimeError(_REDACT.redact(msg))
+
+    @override
+    def _decode_json(self, resp: requests.Response, label: str) -> dict[str, Any]:
+        """
+        Decode a successful answer, which must be a JSON object.
+
+        Args:
+            resp (requests.Response): The answer.
+            label (str): Secret-free name of the request, for errors.
 
         Returns:
-            str: ``FredClient(api_key=set)``.
-        """
-        return "FredClient(api_key=set)"
+            dict[str, Any]: The decoded object.
 
-    # ------------------------------------------------------------------ #
-    # HTTP
-    # ------------------------------------------------------------------ #
+        Raises:
+            RuntimeError: If the answer is not a JSON object, or is FRED's
+                error object.
+        """
+        try:
+            payload = resp.json()
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            msg = f"Unexpected answer for {label}: {resp.text.strip()[:200]}"
+            raise RuntimeError(_REDACT.redact(msg))  # ruff: ignore[type-check-without-type-error] - a bad payload, not a bad argument
+        if "error_message" in payload:
+            msg = f"FRED API error for {label}: {payload['error_message']}"
+            raise RuntimeError(_REDACT.redact(msg))
+        return payload
+
     def _request(
         self, endpoint: str, params: Sequence[tuple[str, str]] = ()
     ) -> dict[str, Any]:
         """
         Perform one GET below :data:`BASE_URL` and return the decoded JSON.
 
-        Calls the API (retrying 429/5xx answers and dropped connections) and
-        turns an error answer into a short message. The key is added only to
-        the request itself: the log lines and any error message are built
-        without it.
+        Calls the API through :meth:`~wrapkit.client.BaseClient._send`
+        (retrying 429/5xx answers and dropped connections) and turns an error
+        answer into a short message (:meth:`_check`, :meth:`_decode_json`).
+        The key is added only to the request itself: the log lines and any
+        error message are built without it.
 
         Args:
             endpoint (str): Path below the base URL, e.g. ``"series/observations"``.
@@ -320,16 +372,11 @@ class FredClient:  # ruff: ignore[too-many-public-methods] - one method per FRED
         An error answer, or one that is not a JSON object, raises
         ``RuntimeError``; a transport failure (refused connection, timeout)
         re-raises the ``requests`` error with the key masked in its message
-        and without the original chained to it (see :meth:`_get`).
+        and without the original chained to it.
         """
-        query = [*params, ("file_type", "json")]
-        _log.debug("GET %s %s", endpoint, loggable(query, (_KEY_PARAM,)))
-        resp = self._get(
-            f"{BASE_URL}/{endpoint}",
-            endpoint,
-            params=[*query, (_KEY_PARAM, self._api_key)],
-        )
-        return _payload(resp, endpoint)
+        query = [*params, ("file_type", "json"), (_KEY_PARAM, self._api_key)]
+        resp = self._send("GET", endpoint, params=query)
+        return self._decode_json(resp, endpoint)
 
     def _request_v2(
         self, endpoint: str, params: Sequence[tuple[str, str]] = ()
@@ -354,54 +401,13 @@ class FredClient:  # ruff: ignore[too-many-public-methods] - one method per FRED
         ``RuntimeError``, as in :meth:`_request`.
         """
         label = f"v2/{endpoint}"
-        _log.debug("GET %s %s", label, list(params))
-        resp = self._get(
-            f"{V2_URL}/{endpoint}",
+        resp = self._send(
+            "GET",
             label,
             params=[*params, ("format", "json")],
             headers={"Authorization": f"Bearer {self._api_key}"},
         )
-        return _payload(resp, label), _served_at(resp)
-
-    def _get(self, url: str, label: str, **kwargs: Any) -> requests.Response:
-        """
-        GET ``url`` through the throttle and retries; fail on an error status.
-
-        Args:
-            url (str): The full URL, without the key.
-            label (str): Secret-free name of the request, for logs and errors.
-            **kwargs (Any): Passed to the session (``params``, ``headers``).
-
-        Returns:
-            requests.Response: A successful answer.
-
-        A transport failure (refused connection, timeout) re-raises the
-        ``requests`` error with the key masked in its message and without the
-        original chained to it.
-
-        Raises:
-            RuntimeError: If the API answers with an HTTP error status.
-        """
-        try:
-            resp = get_with_retries(
-                self.session,
-                url,
-                policy=self._policy,
-                throttle=self._throttle,
-                logger=_log,
-                label=label,
-                timeout=self.timeout,
-                **kwargs,
-            )
-        except requests.RequestException as exc:
-            # The message of a transport error quotes the URL, key included.
-            # ``from None`` keeps the original (and its text) out of tracebacks.
-            error = _redacted(exc)
-            raise error from None
-        if resp.status_code >= 400:  # ruff: ignore[magic-value-comparison] - HTTP error statuses
-            msg = f"FRED API error (HTTP {resp.status_code}) for {label}: {_error_text(resp)}"
-            raise RuntimeError(_REDACT.redact(msg))
-        return resp
+        return self._decode_json(resp, label), _served_at(resp)
 
     def _paged(
         self,
@@ -1425,34 +1431,6 @@ def _error_text(resp: requests.Response) -> str:
     return str(body)[:200]
 
 
-def _payload(resp: requests.Response, label: str) -> dict[str, Any]:
-    """
-    Decode a successful answer, which must be a JSON object.
-
-    Args:
-        resp (requests.Response): The answer.
-        label (str): Secret-free name of the request, for errors.
-
-    Returns:
-        dict[str, Any]: The decoded object.
-
-    Raises:
-        RuntimeError: If the answer is not a JSON object, or is FRED's error
-            object.
-    """
-    try:
-        payload = resp.json()
-    except ValueError:
-        payload = None
-    if not isinstance(payload, dict):
-        msg = f"Unexpected answer for {label}: {resp.text.strip()[:200]}"
-        raise RuntimeError(_REDACT.redact(msg))  # ruff: ignore[type-check-without-type-error] - a bad payload, not a bad argument
-    if "error_message" in payload:
-        msg = f"FRED API error for {label}: {payload['error_message']}"
-        raise RuntimeError(_REDACT.redact(msg))
-    return payload
-
-
 def _served_at(resp: requests.Response) -> pd.Timestamp | None:
     """
     Read the server's time of an answer from its ``Date`` header.
@@ -1484,22 +1462,3 @@ def _truthy(value: object) -> bool:
         bool: Whether the flag is set.
     """
     return value is True or str(value).strip().lower() == "true"
-
-
-def _redacted(exc: requests.RequestException) -> requests.RequestException:
-    """
-    Copy a transport error with the API key masked in its message.
-
-    Args:
-        exc (requests.RequestException): The error, whose message may quote
-            the request URL.
-
-    Returns:
-        requests.RequestException: An error of the same type (or a plain
-        ``RequestException``) with a redacted message.
-    """
-    text = _REDACT.redact(str(exc))
-    try:
-        return type(exc)(text)
-    except TypeError:  # pragma: no cover - every requests error takes a message
-        return requests.RequestException(text)

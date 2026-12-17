@@ -11,6 +11,11 @@ Client (``pyfred.client``)
    :members:
    :undoc-members:
    :show-inheritance:
+   :exclude-members: distribution, project_url, default_base_url,
+      default_timeout, rate_limit, default_rate, throttle_key, retry_policy,
+      logger, error_class, key_env, key_params, key_header, key_required,
+      missing_key_message, response_encoding, default_cache_ttl,
+      force_user_agent
 
 Errors (``pyfred.exceptions``)
 ------------------------------
