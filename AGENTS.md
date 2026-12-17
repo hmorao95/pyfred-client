@@ -23,8 +23,8 @@ Layout:
   - `__main__.py`: only enables `python -m pyfred` (runs `cli.cli`).
   - `cli.py`: the Fire CLI (`_Cli`, `main()`) and the console-script entry
     point `cli()`.
-  - `client.py`: `FredClient`, the only module that makes HTTP requests
-    (`_request`, the key redaction, the retry policy), with `BASE_URL`,
+  - `client.py`: `FredClient` (a wrapkit `BaseClient`), the only module
+    that makes HTTP requests (`_request`, the retry policy), with `BASE_URL`,
     `V2_URL`, `KEY_ENV`, `RATE_LIMIT` and `DEFAULT_RATE`.
   - `exceptions.py`: wrapkit's `RateLimitError`, re-exported.
   - `queries.py`: the argument checks and query parameters, with `UNITS`,
@@ -42,7 +42,11 @@ Layout:
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
 pinned by git tag in `pyproject.toml`: the package logger, secret redaction,
-the CLI log handlers and the `main()` runner, retries and the throttle, the User-Agent, period parsing,
+the client base class (`wrapkit.client.BaseClient`: the session and its
+closing, the User-Agent, the timeout, the throttle, the retries, the request
+log line and the key's masking, configured by class attributes such as
+`rate_limit`, `default_rate`, `retry_policy`, `key_env`, `key_params` and
+`force_user_agent`), the CLI log handlers and the `main()` runner, period parsing,
 the tidy frame and polars conversion, the incremental helpers
 (`read_existing`, `select_new`, `upsert`), the file writer and the Fire
 helpers. Fix shared bugs there, release a tag, then bump the pin here.
@@ -216,18 +220,27 @@ Keep live exploration small and polite: a few requests, one at a time.
   `interrogate` and the ruff `D`/`DOC` rules enforce this.
 - **Typing**: `mypy --strict` and `ty` must pass; annotate everything.
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff `EM`).
-- **HTTP**: every request goes through `FredClient._get` (throttle, retries,
-  HTTP errors, transport-error redaction): v1 calls through `_request`, which
+- **HTTP**: every request goes through `BaseClient._send` (throttle,
+  retries, transport-error redaction): v1 calls through `_request`, which
   adds the key and `file_type`; v2 calls through `_request_v2`, which sends
   the key as an `Authorization: Bearer` header and returns the server's
-  `Date`. Tests mock that method (or put a fake session
-  underneath); never hit the network in the default test run.
+  `Date`. Behaviour specific to FRED lives in documented `BaseClient` hooks:
+  `_resolve_key` (a missing key is a `ValueError` at construction), `_check`
+  (an error answer becomes a short, keyless `RuntimeError`) and
+  `_decode_json` (the answer must be a JSON object without
+  `error_message`); `retry_policy` is `_FredRetryPolicy` (a 429 waits a full
+  minute). Never override other private `BaseClient` methods.
+  `force_user_agent` is off: a caller's session that sets a User-Agent keeps
+  it. Tests mock `_request` (or put a fake session underneath); never hit
+  the network in the default test run.
 - **Secrets**: the API key travels as the `api_key` query parameter. It is
   added only to the parameters handed to the session: log lines and error
-  messages are built without it. `RedactFilter(["api_key"])`
-  on the package and HTTP loggers masks it as a safety net; error answers
-  are redacted, and transport errors are re-raised (same type) with the key
-  masked and `from None`, so the original message never reaches a
+  messages are built without it. `BaseClient` (through `key_params`)
+  installs a `RedactFilter` for `api_key` on the package and HTTP loggers as
+  a safety net; error answers are redacted (`_REDACT`, a filter of the
+  client's own, not installed on a logger, that each key in use is registered
+  with), and transport errors
+  are re-raised (same type) with the key masked and `from None`, so the original message never reaches a
   traceback. The CLI reads it only from `FRED_API_KEY`. Never write the key
   to a file or put it in a file name. Tests cover each of these; keep them.
 - **Imports**: this package never imports fire directly; wrapkit's CLI helpers
@@ -236,7 +249,10 @@ Keep live exploration small and polite: a few requests, one at a time.
 ## Tests
 
 - `tests/conftest.py` records the throttle's sleeps instead of sleeping
-  (autouse `sleeps`), with a fresh throttle history for every test.
+  (autouse `sleeps`, built on the `wrapkit.testing` fixtures
+  `wrapkit_fresh_throttles` and `wrapkit_sleeps`: a fake clock that only
+  sleeps move, and no jitter), with a fresh throttle history for every
+  test. `cli_logger_fixture` removes the CLI's log handlers after each test.
 - An autouse fixture sets `FRED_API_KEY` to a fake key for every test except
   the live one.
 - Feed the fake FRED service in `tests/fakes.py` (`FakeFred.request`,

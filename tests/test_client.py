@@ -6,6 +6,7 @@ import builtins
 import json
 import logging
 import sys
+from importlib import metadata
 from pathlib import Path
 from typing import Any, cast
 
@@ -372,10 +373,30 @@ def test_request_sends_key_and_always_calls_the_api() -> None:
 def test_default_session_and_repr() -> None:
     """Default session and a repr without the key."""
     fred = FredClient()
-    assert repr(fred) == "FredClient(api_key=set)"
-    assert "pyfred-client" in str(fred.session.headers["User-Agent"])
-    assert repr(fred).endswith("api_key=set)")
+    assert repr(fred) == "FredClient(api_key=set, timeout=60.0)"
+    assert repr(FredClient(timeout=5)) == "FredClient(api_key=set, timeout=5)"
+    assert isinstance(fred.session, requests.Session)
+    assert "pyfred-client" in fred.user_agent
+    assert "https://github.com/hmorao95/pyfred-client" in fred.user_agent
     assert FAKE_KEY not in repr(fred)
+    assert FAKE_KEY not in json.dumps(dict(fred.session.headers))
+    fred.close()
+    # A session without a User-Agent of its own gets the client's on every
+    # request; the key stays out of the headers.
+    session = FakeSession(FakeResponse(200, {"ok": 1}))
+    with session_client(session) as own:
+        own._request("series")
+    assert session.calls[0]["headers"] == {"User-Agent": own.user_agent}
+    assert session.calls[0]["timeout"] == pytest.approx(60.0)
+
+
+def test_callers_session_keeps_its_user_agent() -> None:
+    """A caller's session that sets a User-Agent keeps it (force_user_agent off)."""
+    assert FredClient.force_user_agent is False
+    session = FakeSession(FakeResponse(200, {"ok": 1}))
+    session.headers["User-Agent"] = "my-app/1.0"
+    session_client(session)._request("series")
+    assert "User-Agent" not in (session.calls[0].get("headers") or {})
 
 
 def test_missing_key_is_a_clear_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -442,9 +463,8 @@ def test_error_answers_are_short_and_keyless() -> None:
         fred._request("series")
 
 
-def test_transport_errors_are_keyless(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_transport_errors_are_keyless() -> None:
     """A transport error keeps its type but loses the key, and its original."""
-    monkeypatch.setattr("wrapkit.http.time.sleep", lambda _s: None)
     url = f"/fred/series?series_id=GDP&file_type=json&api_key={FAKE_KEY}"
     session = FakeSession(
         requests.ConnectionError(f"Max retries exceeded with url: {url}"),
@@ -461,9 +481,8 @@ def test_transport_errors_are_keyless(monkeypatch: pytest.MonkeyPatch) -> None:
         fred._request("series")
 
 
-def test_retries_on_server_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_retries_on_server_errors() -> None:
     """A 503 is retried."""
-    monkeypatch.setattr("wrapkit.http.time.sleep", lambda _s: None)
     session = FakeSession(
         FakeResponse(503, {"error_code": 503, "error_message": "busy"}),
         FakeResponse(200, {"ok": 1}),
@@ -568,8 +587,10 @@ def test_retries_wait_on_the_throttle(sleeps: list[float]) -> None:
     fred = session_client(session, max_retries=1)
     assert fred._request("series") == {"ok": 1}
     backoff, turn = sleeps
-    assert backoff < 2.0
-    assert 1.9 < turn <= 2.0
+    assert backoff == pytest.approx(1.0)
+    # The clock moves only by the sleeps: the retry waits out the rest of the
+    # throttle's 2 seconds after the back-off.
+    assert backoff + turn == pytest.approx(2.0)
 
 
 def test_a_429_waits_a_full_minute(sleeps: list[float]) -> None:
@@ -601,7 +622,10 @@ def test_release_observations_pages_by_cursor() -> None:
     ]
     assert ("next_cursor", "GDP,2024-04-01") in second["params"]
     for call in session.calls:
-        assert call["headers"] == {"Authorization": f"Bearer {FAKE_KEY}"}
+        assert call["headers"] == {
+            "Authorization": f"Bearer {FAKE_KEY}",
+            "User-Agent": fred.user_agent,
+        }
         assert FAKE_KEY not in str(call["params"])
     assert list(frame.columns) == ["series_id", "date", "value"]
     assert frame["series_id"].tolist() == [
@@ -734,8 +758,19 @@ def test_v2_helpers() -> None:
 
 def test_user_agent_names_the_installed_version() -> None:
     """The User-Agent carries the package version, not a stale constant."""
-    assert client_module._version() in client_module._USER_AGENT
-    assert client_module._version() != "0"
+    version = metadata.version("pyfred-client")
+    assert f"pyfred-client/{version}" in FredClient().user_agent
+
+
+def test_v2_request_log_line(caplog: pytest.LogCaptureFixture) -> None:
+    """A v2 request is logged with its query, never with the key."""
+    session = FakeSession(*gdp_pages())
+    fred = session_client(session)
+    with caplog.at_level(logging.DEBUG, logger="pyfred"):
+        fred.release_observations(53)
+    line = "GET v2/release/observations release_id=53&limit=500000&format=json"
+    assert line in caplog.text
+    assert FAKE_KEY not in caplog.text
 
 
 # --------------------------------------------------------------------------- #

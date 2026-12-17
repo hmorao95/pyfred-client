@@ -8,55 +8,40 @@ so the suite runs without waiting and never depends on earlier tests. The
 
 from __future__ import annotations
 
-import logging
-from typing import TYPE_CHECKING
-
 import pytest
+from wrapkit.testing import cli_logger_fixture
 
 from fakes import FAKE_KEY, FakeFred
 from pyfred import KEY_ENV, FredClient
 from pyfred import cli as cli_module
 
-if TYPE_CHECKING:
-    from collections.abc import Iterator
+# wrapkit's fixtures: fresh throttles and a fake clock.
+pytest_plugins = ["wrapkit.testing"]
 
 
 @pytest.fixture(autouse=True)
-def sleeps(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> list[float]:
+def sleeps(wrapkit_fresh_throttles: None, wrapkit_sleeps: list[float]) -> list[float]:
     """
     Record wrapkit's sleeps instead of sleeping, with a fresh throttle history.
 
     Every client shares one throttle per host (one request every 2 seconds),
     which cannot be turned off; the tests run without waiting and can assert
-    the waits. Each test starts as if no request had been sent yet. The live
-    test really sleeps, so it keeps to FRED's limit.
+    the waits. Each test starts as if no request had been sent yet, on a
+    clock that only the sleeps move (and without jitter). The live test
+    really sleeps, so it keeps to FRED's limit.
 
     Args:
-        request (pytest.FixtureRequest): Tells whether the test is live.
-        monkeypatch (pytest.MonkeyPatch): Patches the sleep and the history.
+        wrapkit_fresh_throttles (None): Clears the shared throttle history.
+        wrapkit_sleeps (list[float]): wrapkit's recorded sleeps.
 
     Returns:
         list[float]: The seconds each sleep would have lasted, in order.
     """
-    recorded: list[float] = []
-    if request.node.get_closest_marker("live") is None:
-        monkeypatch.setattr("wrapkit.http.time.sleep", recorded.append)
-    monkeypatch.setattr("wrapkit.http._SHARED", {})
-    return recorded
+    return wrapkit_sleeps
 
 
-@pytest.fixture(autouse=True)
-def _close_cli_log_handlers() -> Iterator[None]:
-    """Remove the handlers a CLI run attached, so no log file stays open."""
-    yield
-    logger = logging.getLogger("pyfred")
-    for handler in list(logger.handlers):
-        if getattr(handler, cli_module._CLI_HANDLER_FLAG, False):
-            logger.removeHandler(handler)
-            handler.close()
-    logger.setLevel(logging.NOTSET)
+# Remove the handlers a CLI run attached, so no log file stays open.
+_close_cli_log_handlers = cli_logger_fixture("pyfred", cli_module._CLI_HANDLER_FLAG)
 
 
 @pytest.fixture(autouse=True)

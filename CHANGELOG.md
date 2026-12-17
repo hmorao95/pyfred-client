@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- `FredClient` is built on wrapkit's `BaseClient` (`wrapkit.client`), which
+  now provides the session handling, the User-Agent, the timeout, the
+  throttle, the retries and the masking of the key. The constructor,
+  methods, return values, errors (a missing key is still a `ValueError`),
+  the rate limit, how the key is sent and the CLI are unchanged. Small
+  differences:
+  - `repr()` also shows the timeout (`FredClient(api_key=set, timeout=60.0)`);
+  - the client can be closed (`close()`, or a `with` block), which closes a
+    session it created; `session` is now a read-only property, and the
+    client has `user_agent`, `retries` and `base_url` attributes;
+  - the User-Agent is sent with each request rather than set on the
+    client's own session; a caller's session that sets a User-Agent of its
+    own still keeps it, but one left with requests' default now sends the
+    client's;
+  - the DEBUG line of an API version 2 request lists its query like a
+    version 1 one (`GET v2/release/observations release_id=53&limit=500000&format=json`)
+    instead of as a Python list.
 - Require wrapkit 0.7 (`wrapkit>=0.7,<0.8`).
 - Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`), whose `write_frame`
   refuses Excel output to a `.xls` name instead of writing an `.xlsx`
