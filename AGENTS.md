@@ -237,9 +237,9 @@ Keep live exploration small and polite: a few requests, one at a time.
   added only to the parameters handed to the session: log lines and error
   messages are built without it. `BaseClient` (through `key_params`)
   installs a `RedactFilter` for `api_key` on the package and HTTP loggers as
-  a safety net; error answers are redacted (`_REDACT`, a filter of the
-  client's own, not installed on a logger, that each key in use is registered
-  with), and transport errors
+  a safety net; error messages built from answers are masked with the same
+  filter (`self._mask`, which also masks the key in use by value), and
+  transport errors
   are re-raised (same type) with the key masked and `from None`, so the original message never reaches a
   traceback. The CLI reads it only from `FRED_API_KEY`. Never write the key
   to a file or put it in a file name. Tests cover each of these; keep them.

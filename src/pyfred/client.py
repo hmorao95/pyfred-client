@@ -60,7 +60,7 @@ from wrapkit.frames import as_polars as _to_polars
 from wrapkit.http import RateLimit, RetryPolicy
 from wrapkit.incremental import read_existing, select_new, upsert
 from wrapkit.io import write_frame
-from wrapkit.log import RedactFilter, package_logger
+from wrapkit.log import package_logger
 
 from pyfred.frames import (
     _days,
@@ -183,10 +183,6 @@ _V2_RESTARTS = 2
 # them silent until an application (or the CLI) attaches a handler.
 _log = package_logger(_PACKAGE)
 
-# Masks ``api_key=<value>`` and every key in use in the error messages the
-# client builds; not installed on a logger (BaseClient does that).
-_REDACT = RedactFilter([_KEY_PARAM])
-
 
 # --------------------------------------------------------------------------- #
 # Client
@@ -272,9 +268,6 @@ class FredClient(BaseClient):
             max_retries=max_retries,
             session=session,
         )
-        # FRED's error answers can quote the key: it is masked in the messages
-        # built from them (BaseClient's own filter covers the log records).
-        _REDACT.register(self._api_key)
         # Per-process memo of series metadata, for the tidy units.
         self._meta: dict[str, dict[str, Any]] = {}
 
@@ -310,6 +303,10 @@ class FredClient(BaseClient):
         """
         Turn an HTTP error answer into a short, keyless ``RuntimeError``.
 
+        FRED's error answers can quote the key: the message is masked with
+        :meth:`~wrapkit.client.BaseClient._mask`, as every message built
+        from an answer is.
+
         Args:
             resp (requests.Response): The answer.
             label (str): Secret-free name of the request.
@@ -319,7 +316,7 @@ class FredClient(BaseClient):
         """
         if resp.status_code >= 400:  # ruff: ignore[magic-value-comparison] - HTTP error statuses
             msg = f"FRED API error (HTTP {resp.status_code}) for {label}: {_error_text(resp)}"
-            raise RuntimeError(_REDACT.redact(msg))
+            raise RuntimeError(self._mask(msg))
 
     @override
     def _decode_json(self, resp: requests.Response, label: str) -> dict[str, Any]:
@@ -343,10 +340,10 @@ class FredClient(BaseClient):
             payload = None
         if not isinstance(payload, dict):
             msg = f"Unexpected answer for {label}: {resp.text.strip()[:200]}"
-            raise RuntimeError(_REDACT.redact(msg))  # ruff: ignore[type-check-without-type-error] - a bad payload, not a bad argument
+            raise RuntimeError(self._mask(msg))  # ruff: ignore[type-check-without-type-error] - a bad payload, not a bad argument
         if "error_message" in payload:
             msg = f"FRED API error for {label}: {payload['error_message']}"
-            raise RuntimeError(_REDACT.redact(msg))
+            raise RuntimeError(self._mask(msg))
         return payload
 
     def _request(
