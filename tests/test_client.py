@@ -463,6 +463,19 @@ def test_error_answers_are_short_and_keyless() -> None:
         fred._request("series")
 
 
+def test_messages_mask_any_key_after_api_key() -> None:
+    """A message masks the key in use and any value after ``api_key=``."""
+    session = FakeSession(
+        FakeResponse(200, None, f"oops api_key=other-key-123&x=1 {FAKE_KEY}"),
+    )
+    fred = session_client(session)
+    with pytest.raises(RuntimeError) as excinfo:
+        fred._request("series")
+    assert str(excinfo.value) == (
+        "Unexpected answer for series: oops api_key=***&x=1 ***"
+    )
+
+
 def test_transport_errors_are_keyless() -> None:
     """A transport error keeps its type but loses the key, and its original."""
     url = f"/fred/series?series_id=GDP&file_type=json&api_key={FAKE_KEY}"

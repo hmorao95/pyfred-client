@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Require wrapkit 0.9 (`wrapkit>=0.9,<0.10`).
 - Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
+- Error messages built from FRED's answers are masked by the client's own
+  filter (`BaseClient._mask`), which masks the key and `api_key=<value>` as
+  the module's separate `RedactFilter` did; that filter is gone. Messages
+  are unchanged.
 - `FredClient` is built on wrapkit's `BaseClient` (`wrapkit.client`), which
   now provides the session handling, the User-Agent, the timeout, the
   throttle, the retries and the masking of the key. The constructor,
