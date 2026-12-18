@@ -1,26 +1,26 @@
 """
-Check the arguments callers give and build FRED's query parameters.
+This module checks the arguments callers give and builds FRED's query parameters.
 
 Series and release ids, dates and real-time periods, the transformation
 choices (:data:`UNITS`, :data:`FREQUENCIES`, :data:`AGGREGATIONS`,
 :data:`OUTPUT_TYPES`), vintage dates and tag lists. No HTTP requests.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import datetime as dt  # Validates ISO dates, including FRED's 9999-12-31.
-import re  # Splits series ids, recognises vintage keys and dates.
-from collections.abc import Iterable  # Tells one value from several.
-from typing import TYPE_CHECKING, Any
+import datetime as dt  # For ISO dates, including FRED's 9999-12-31
+import re  # For splitting series ids and recognising dates
+from collections.abc import Iterable  # For telling one value from several
+from typing import TYPE_CHECKING, Any  # For the type-checking guard and loose types
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For date arithmetic on period bounds
 
 # Shared plumbing of the wrappers (logging, retries, frames, CLI).
-from wrapkit.frames import period_end, period_start
+from wrapkit.frames import period_end, period_start  # For the start and end of periods
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Mapping
+    from collections.abc import Mapping  # For annotating option and code mappings
 
 
 #: The earliest real-time date FRED knows (``realtime_start`` for all vintages).
@@ -97,7 +97,7 @@ _SEMICOLON_LISTS = frozenset({"tag_names", "exclude_tag_names"})
 
 def _texts(values: object, seps: str = r"[,;\s]+") -> list[str]:
     """
-    Normalise a multi-value argument to a list of trimmed strings.
+    This function normalises a multi-value argument to a list of trimmed strings.
 
     A string is split on ``seps``: by default commas, semicolons and blanks
     (FRED ids and dates contain none).
@@ -120,7 +120,7 @@ def _texts(values: object, seps: str = r"[,;\s]+") -> list[str]:
 
 def _ids(values: object) -> list[str]:
     """
-    Normalise series ids (``"gdp, unrate"``) to an upper-case list.
+    This function normalises series ids (``"gdp, unrate"``) to an upper-case list.
 
     Args:
         values (object): One id, a comma-separated string or several ids.
@@ -140,7 +140,7 @@ def _ids(values: object) -> list[str]:
 
 def _day(value: str | dt.date | None, *, end: bool = False) -> str | None:
     """
-    Turn a date argument into the ``YYYY-MM-DD`` text FRED expects.
+    This function turns a date argument into the ``YYYY-MM-DD`` text FRED expects.
 
     An ISO day is passed through (``9999-12-31`` included). A coarser period
     label (``2024``, ``2024-Q2``, ``2024-06``) means its first day, or with
@@ -182,7 +182,7 @@ def _span(
     start: str | dt.date | None, end: str | dt.date | None, what: str
 ) -> tuple[str | None, str | None]:
     """
-    Parse an inclusive pair of date bounds.
+    This function parses an inclusive pair of date bounds.
 
     Args:
         start (str | dt.date | None): The first day or period.
@@ -204,7 +204,7 @@ def _span(
 
 def _choice(name: str, value: str | None, allowed: Mapping[str, str]) -> str | None:
     """
-    Check a coded option against FRED's documented values.
+    This function checks a coded option against FRED's documented values.
 
     Args:
         name (str): The option.
@@ -228,7 +228,7 @@ def _choice(name: str, value: str | None, allowed: Mapping[str, str]) -> str | N
 
 def _output_type(value: int | str | None) -> int | None:
     """
-    Check an ``output_type`` (1 to 4).
+    This function checks an ``output_type`` (1 to 4).
 
     Args:
         value (int | str | None): The value given, or ``None``.
@@ -253,7 +253,7 @@ def _output_type(value: int | str | None) -> int | None:
 
 def _release_id(value: object) -> int:
     """
-    Check a release id (a positive integer).
+    This function checks a release id (a positive integer).
 
     Args:
         value (object): The id given.
@@ -276,7 +276,7 @@ def _release_id(value: object) -> int:
 
 def _vintages(values: object) -> list[str]:
     """
-    Normalise ``vintage_dates`` to a sorted list of ISO days.
+    This function normalises ``vintage_dates`` to a sorted list of ISO days.
 
     Args:
         values (object): Comma-separated text, or dates.
@@ -304,7 +304,7 @@ def _vintages(values: object) -> list[str]:
 
 def _tag_list(values: object) -> str | None:
     """
-    Join tag names the way FRED wants them (``usa;m2``).
+    This function joins tag names the way FRED wants them (``usa;m2``).
 
     Tag names may contain blanks (``interest rate``), so a string is split on
     ``;`` and ``,`` only.
@@ -323,7 +323,7 @@ def _tag_list(values: object) -> str | None:
 
 def _raw_value(name: str, value: object) -> str:
     """
-    Render one :meth:`FredClient.raw` parameter as query text.
+    This function renders one :meth:`FredClient.raw` parameter as query text.
 
     Args:
         name (str): The parameter name.
@@ -350,7 +350,7 @@ def _observation_queries(
     output_type: int | str | None,
 ) -> list[list[tuple[str, str]]]:
     """
-    Check the observation options and build their query parameters.
+    This function checks the observation options and builds their query parameters.
 
     Args:
         start (str | dt.date | None): First observation date or period.
@@ -403,7 +403,7 @@ def _observation_queries(
 
 def _realtime_params(start: str | None, end: str | None) -> list[tuple[str, str]]:
     """
-    Return the real-time period parameters that are set.
+    This function returns the real-time period parameters that are set.
 
     Args:
         start (str | None): ``realtime_start``.
@@ -418,7 +418,7 @@ def _realtime_params(start: str | None, end: str | None) -> list[tuple[str, str]
 
 def _is_realtime(options: Mapping[str, Any]) -> bool:
     """
-    Tell whether observation options ask for real-time (ALFRED) data.
+    This function tells whether observation options ask for real-time (ALFRED) data.
 
     Args:
         options (Mapping[str, Any]): :meth:`FredClient.observations` arguments.

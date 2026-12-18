@@ -1,5 +1,5 @@
 """
-Command-line interface for :mod:`pyfred`, built with python-fire.
+This module provides the command-line interface for :mod:`pyfred`, built with python-fire.
 
 The ``pyfred-client`` console script and ``python -m pyfred`` both run
 :func:`cli`, which calls :func:`main`; each method of :class:`_Cli` is a
@@ -11,29 +11,41 @@ Command line:
     pyfred-client update-csv rates.csv DGS10,DGS2 --start 2020 --tidy
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import io
-import json  # Renders raw answers in the CLI.
-import sys
-from pathlib import Path  # Cross-platform paths for the outputs.
-from typing import TYPE_CHECKING, Any, Literal
+import io  # For telling redirected text streams
+import json  # For rendering raw answers in the CLI
+import sys  # For the standard streams
+from pathlib import Path  # For the CSV paths of incremental updates
+from typing import (
+    TYPE_CHECKING,  # For the type-checking guard
+    Any,  # For loose option types
+    Literal,  # For the literal search and sort options
+)
 
-import requests  # HTTP client for the FRED API.
+import requests  # For catching request errors as expected failures
 
 # Shared plumbing of the wrappers (logging, retries, frames, CLI).
-from wrapkit.cli import as_text, resolve_out, run, set_parse_fns
-from wrapkit.io import write_frame
-from wrapkit.log import configure_logging
+from wrapkit.cli import (
+    as_text,  # For passing dates on as text
+    resolve_out,  # For resolving output paths
+    run,  # For the shared Fire runner
+    set_parse_fns,  # For keeping text arguments as text
+)
+from wrapkit.io import write_frame  # For writing a frame by its file suffix
+from wrapkit.log import configure_logging  # For the CLI's logging set-up
 
-from pyfred.client import FredClient, _log
-from pyfred.frames import _last_date
+from pyfred.client import (
+    FredClient,  # For the client the commands call
+    _log,  # For the package logger the CLI configures
+)
+from pyfred.frames import _last_date  # For telling whether a CSV already has rows
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Sequence
+    from collections.abc import Sequence  # For annotating raw parameter values
 
-    import pandas as pd
+    import pandas as pd  # For annotating the frames the commands show
 
 # Columns left out when a series listing is printed.
 _LONG_TEXT = ("notes",)
@@ -70,7 +82,7 @@ _RAW_TEXT_ARGS = (
 
 class _Cli:
     """
-    Command-line facade over :class:`FredClient`, exposed through python-fire.
+    This class is the command-line facade over :class:`FredClient`, exposed through python-fire.
 
     Each method becomes a subcommand. Tables are returned as text; with
     ``--out`` the result is written instead (the suffix picks CSV, Excel,
@@ -85,7 +97,7 @@ class _Cli:
 
     def __init__(self, log_level: str = "WARNING", log_file: str | None = None) -> None:
         """
-        Set up CLI logging and a default :class:`FredClient`.
+        This method sets up CLI logging and a default :class:`FredClient`.
 
         Tests replace ``FredClient`` with a client fed by a fake API.
 
@@ -107,7 +119,7 @@ class _Cli:
     @staticmethod
     def _show(frame: pd.DataFrame, out: str | None) -> str:
         """
-        Render a frame as text, or write it to ``out``.
+        This method renders a frame as text, or writes it to ``out``.
 
         Args:
             frame (pd.DataFrame): The result.
@@ -132,7 +144,7 @@ class _Cli:
         out: str | None = None,
     ) -> str:
         """
-        Describe series.
+        This method describes series.
 
         Args:
             series_ids (str): Series ids, separated by ``,`` or ``;``.
@@ -162,7 +174,7 @@ class _Cli:
         out: str | None = None,
     ) -> str:
         """
-        Search series.
+        This method searches series.
 
         Args:
             text (str): The words, or an id pattern with ``--search-type series_id``.
@@ -204,7 +216,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch observations and print them or write them to ``out``.
+        This method fetches observations and prints them or writes them to ``out``.
 
         Args:
             series_ids (str): Series ids, separated by ``,`` or ``;``.
@@ -239,7 +251,7 @@ class _Cli:
         out: str | None = None,
     ) -> str:
         """
-        List the vintage dates of a series.
+        This method lists the vintage dates of a series.
 
         Args:
             series_id (str): The series.
@@ -257,7 +269,7 @@ class _Cli:
 
     def category(self, category_id: int = 0) -> str:
         """
-        Describe a category.
+        This method describes a category.
 
         Args:
             category_id (int): The category (``0``, the root, by default).
@@ -269,7 +281,7 @@ class _Cli:
 
     def categories(self, parent_id: int = 0, out: str | None = None) -> str:
         """
-        List the child categories of a category.
+        This method lists the child categories of a category.
 
         Args:
             parent_id (int): The parent (``0``, the root, by default).
@@ -291,7 +303,7 @@ class _Cli:
         out: str | None = None,
     ) -> str:
         """
-        List the series in a category.
+        This method lists the series in a category.
 
         Args:
             category_id (int): The category.
@@ -313,7 +325,7 @@ class _Cli:
 
     def releases(self, out: str | None = None) -> str:
         """
-        List every release.
+        This method lists every release.
 
         Args:
             out (str | None): Write here instead of printing.
@@ -325,7 +337,7 @@ class _Cli:
 
     def release(self, release_id: int) -> str:
         """
-        Describe a release.
+        This method describes a release.
 
         Args:
             release_id (int): The release.
@@ -346,7 +358,7 @@ class _Cli:
         out: str | None = None,
     ) -> str:
         """
-        List the series of a release.
+        This method lists the series of a release.
 
         Args:
             release_id (int): The release.
@@ -375,7 +387,7 @@ class _Cli:
         out: str | None = None,
     ) -> str:
         """
-        List tags.
+        This method lists tags.
 
         Args:
             search_text (str | None): Words to match.
@@ -401,7 +413,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch every series of a release in bulk (API version 2).
+        This method fetches every series of a release in bulk (API version 2).
 
         Args:
             release_id (int): The release (``53`` is Gross Domestic Product).
@@ -416,7 +428,7 @@ class _Cli:
 
     def raw(self, endpoint: str, **params: str | int | Sequence[str | int]) -> str:
         """
-        Call any endpoint and print its JSON answer.
+        This method calls any endpoint and prints its JSON answer.
 
         Args:
             endpoint (str): The endpoint below ``/fred/`` (``release/dates``).
@@ -444,7 +456,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Incrementally update a CSV and report the row count.
+        This method incrementally updates a CSV and reports the row count.
 
         Args:
             path (str): CSV to create or update; a bare name goes to ``outputs/``.
@@ -492,7 +504,7 @@ set_parse_fns(_Cli, dict.fromkeys(_RAW_TEXT_ARGS, str))
 
 def main() -> None:
     """
-    Run the Fire-generated command-line interface.
+    This function runs the Fire-generated command-line interface.
 
     An expected error (missing API key, unknown option, bad date, HTTP
     failure) prints a concise ``Error: ...`` message on stderr and exits with
@@ -509,7 +521,7 @@ def main() -> None:
 
 def _utf8_pipes() -> None:
     """
-    Write UTF-8 to stdout and stderr when they are pipes or files.
+    This function writes UTF-8 to stdout and stderr when they are pipes or files.
 
     On Windows, Python writes to a pipe or a file in the ANSI code page
     (cp1252), so text outside it piped to another program or redirected to a
@@ -525,7 +537,7 @@ def _utf8_pipes() -> None:
 
 def cli() -> None:
     """
-    Run the ``pyfred-client`` console script (and ``python -m pyfred``).
+    This function runs the ``pyfred-client`` console script (and ``python -m pyfred``).
 
     The console-script wrapper passes the entry point's return value to
     ``sys.exit``; this returns ``None``, so a successful command exits 0

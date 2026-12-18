@@ -1,18 +1,18 @@
-"""Tests for the package interface: exports and versions."""
+"""This module tests the package interface: exports and versions."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from pathlib import Path
+from pathlib import Path  # For the project root
 
-import pyfred
-from pyfred import client as client_module
+import pyfred  # For the package version and exports
+from pyfred import client as client_module  # For the module the client comes from
 
 
 # --------------------------------------------------------------------------- #
 # Packaging
 # --------------------------------------------------------------------------- #
 def test_version_matches_citation() -> None:
-    """The version in pyproject.toml, __version__ and CITATION.cff agree."""
+    """This function checks that the version in pyproject.toml, __version__ and CITATION.cff agree."""
     root = Path(__file__).resolve().parents[1]
     pyproject = (root / "pyproject.toml").read_text("utf-8")
     citation = (root / "CITATION.cff").read_text("utf-8")
@@ -22,7 +22,7 @@ def test_version_matches_citation() -> None:
 
 
 def test_exports() -> None:
-    """The package exports its public names, the client from pyfred.client."""
+    """This function checks that the package exports its public names, the client from pyfred.client."""
     assert sorted(pyfred.__all__) == [
         "AGGREGATIONS",
         "BASE_URL",

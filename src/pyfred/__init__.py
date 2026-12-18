@@ -1,5 +1,5 @@
 """
-Public package interface for :mod:`pyfred`.
+This module is the public package interface for :mod:`pyfred`.
 
 This package wraps the FRED and ALFRED API of the Federal Reserve Bank of
 St. Louis: hundreds of thousands of economic time series, each with its
@@ -25,25 +25,25 @@ Exports:
     main: Entry point for the ``python-fire`` command-line interface.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from pyfred.cli import main
+from pyfred.cli import main  # For the console-script entry point
 from pyfred.client import (
-    BASE_URL,
-    DEFAULT_RATE,
-    KEY_ENV,
-    RATE_LIMIT,
-    V2_URL,
-    FredClient,
+    BASE_URL,  # For re-exporting the API root URL
+    DEFAULT_RATE,  # For re-exporting the default request rate
+    KEY_ENV,  # For re-exporting the API key's variable name
+    RATE_LIMIT,  # For re-exporting FRED's request limit
+    V2_URL,  # For re-exporting the version 2 root URL
+    FredClient,  # For re-exporting the client class
 )
-from pyfred.exceptions import RateLimitError
+from pyfred.exceptions import RateLimitError  # For re-exporting the rate-limit error
 from pyfred.queries import (
-    AGGREGATIONS,
-    EARLIEST,
-    FREQUENCIES,
-    LATEST,
-    OUTPUT_TYPES,
-    UNITS,
+    AGGREGATIONS,  # For re-exporting the aggregation codes
+    EARLIEST,  # For re-exporting the earliest real-time day
+    FREQUENCIES,  # For re-exporting the frequency codes
+    LATEST,  # For re-exporting the latest real-time day
+    OUTPUT_TYPES,  # For re-exporting the output-type codes
+    UNITS,  # For re-exporting the units transformations
 )
 
 __version__ = "0.4.1"
