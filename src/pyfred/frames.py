@@ -1,26 +1,30 @@
 """
-Build the frames the client returns from FRED's answers.
+This module builds the frames the client returns from FRED's answers.
 
 Typed listings, observation frames (one row per date and real-time period),
 the tidy shape and the last date of a stored extract. No HTTP requests.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import re  # Splits series ids, recognises vintage keys and dates.
-from typing import TYPE_CHECKING, Any
+import re  # For hour offsets in timestamps
+from typing import TYPE_CHECKING, Any  # For the type-checking guard and loose types
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For the frames built here
 
 # Shared plumbing of the wrappers (logging, retries, frames, CLI).
-from wrapkit.frames import tidy_frame
+from wrapkit.frames import tidy_frame  # For the shared tidy shape
 
-from pyfred.queries import _REALTIME, LATEST, UNITS
+from pyfred.queries import (
+    _REALTIME,  # For the real-time column names
+    LATEST,  # For the latest real-time day
+    UNITS,  # For the units transformations
+)
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Mapping, Sequence
-    from pathlib import Path
+    from collections.abc import Mapping, Sequence  # For mapping and sequence hints
+    from pathlib import Path  # For annotating the CSV path
 
 
 # A UTC offset given in hours only (FRED's ``2013-07-31 09:26:16-05``).
@@ -42,7 +46,7 @@ _INT_COLUMNS = ("popularity", "group_popularity", "series_count", "parent_id")
 # --------------------------------------------------------------------------- #
 def _days(values: pd.Series) -> pd.Series:
     """
-    Parse FRED day strings; ``9999-12-31`` (still current) becomes NaT.
+    This function parses FRED day strings; ``9999-12-31`` (still current) becomes NaT.
 
     Args:
         values (pd.Series): ``YYYY-MM-DD`` text.
@@ -58,7 +62,7 @@ def _days(values: pd.Series) -> pd.Series:
 
 def _stamps(values: pd.Series) -> pd.Series:
     """
-    Parse FRED timestamps (``2013-07-31 09:26:16-05``) to UTC.
+    This function parses FRED timestamps (``2013-07-31 09:26:16-05``) to UTC.
 
     Args:
         values (pd.Series): The text.
@@ -73,7 +77,7 @@ def _stamps(values: pd.Series) -> pd.Series:
 
 def _numbers(values: pd.Series) -> pd.Series:
     """
-    Parse observation values; FRED's ``"."`` (missing) becomes NaN.
+    This function parses observation values; FRED's ``"."`` (missing) becomes NaN.
 
     Args:
         values (pd.Series): The text values.
@@ -88,7 +92,7 @@ def _listing(
     items: Sequence[Mapping[str, Any]], id_name: str | None = None
 ) -> pd.DataFrame:
     """
-    Build a typed frame of series, releases, categories or tags.
+    This function builds a typed frame of series, releases, categories or tags.
 
     Args:
         items (Sequence[Mapping[str, Any]]): The decoded objects.
@@ -117,7 +121,7 @@ def _observation_rows(
     observations: Sequence[Mapping[str, Any]], series_id: str, output_type: int | None
 ) -> pd.DataFrame:
     """
-    Turn one series' observations into long rows.
+    This function turns one series' observations into long rows.
 
     Output types 1 and 4 answer one object per observation and real-time
     period. Output types 2 and 3 answer one object per date with a key per
@@ -160,7 +164,7 @@ def _observation_frame(
     parts: Sequence[pd.DataFrame], *, realtime: bool
 ) -> pd.DataFrame:
     """
-    Stack and type the observation rows of several series.
+    This function stacks and types the observation rows of several series.
 
     Args:
         parts (Sequence[pd.DataFrame]): Rows from :func:`_observation_rows`.
@@ -186,7 +190,7 @@ def _observation_frame(
 
 def _unit_label(base: str | None, units: str | None) -> str | None:
     """
-    Describe the unit of transformed values.
+    This function describes the unit of transformed values.
 
     Args:
         base (str | None): The series' own unit (``Billions of Dollars``).
@@ -206,7 +210,7 @@ def _tidy(
     frame: pd.DataFrame, unit_of: Mapping[str, str | None], *, realtime: bool
 ) -> pd.DataFrame:
     """
-    Put an observation frame into the shared tidy shape.
+    This function puts an observation frame into the shared tidy shape.
 
     Args:
         frame (pd.DataFrame): From :func:`_observation_frame`.
@@ -229,7 +233,7 @@ def _tidy(
 
 def _last_date(path: Path) -> pd.Timestamp | None:
     """
-    Return the last stored date of the series that lags most in a CSV.
+    This function returns the last stored date of the series that lags most in a CSV.
 
     Args:
         path (Path): The CSV.

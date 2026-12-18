@@ -1,12 +1,12 @@
-"""Live smoke test against the real FRED API (run with -m live)."""
+"""This module holds a live smoke test against the real FRED API (run with -m live)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import os
+import os  # For checking the key is set
 
-import pytest
+import pytest  # For the live marker
 
-from pyfred import KEY_ENV, FredClient
+from pyfred import KEY_ENV, FredClient  # For the key's variable name and the client
 
 
 # --------------------------------------------------------------------------- #
@@ -14,7 +14,7 @@ from pyfred import KEY_ENV, FredClient
 # --------------------------------------------------------------------------- #
 @pytest.mark.live
 def test_live_gdp_and_vintages() -> None:
-    """Live GDP observations, a transformation and its first vintages."""
+    """This function checks live GDP observations, a transformation and its first vintages."""
     if not os.environ.get(KEY_ENV):
         pytest.skip(f"{KEY_ENV} is not set")
     fred = FredClient()

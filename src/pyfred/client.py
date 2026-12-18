@@ -1,5 +1,5 @@
 """
-Client and helpers for the St. Louis Fed's FRED and ALFRED API.
+This module provides the client and helpers for the St. Louis Fed's FRED and ALFRED API.
 
 FRED (Federal Reserve Economic Data) publishes several hundred thousand
 economic time series; ALFRED, served by the same API, keeps every past vintage
@@ -46,54 +46,71 @@ Example:
     >>> fred.observations("GDP", realtime_start="1776-07-04", realtime_end="9999-12-31")
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from email.utils import parsedate_to_datetime  # Reads the HTTP Date header.
-from pathlib import Path  # Cross-platform paths for the outputs.
-from typing import TYPE_CHECKING, Any, Literal, overload, override
+from email.utils import parsedate_to_datetime  # For reading the HTTP Date header
+from pathlib import Path  # For the paths of written files
+from typing import (
+    TYPE_CHECKING,  # For the type-checking guard
+    Any,  # For loose JSON types
+    Literal,  # For literal options and the as_polars overloads
+    overload,  # For typing pandas and polars results apart
+    override,  # For marking overridden base-client methods
+)
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For the tabular data type returned throughout
 
 # Shared plumbing of the wrappers (the client base, logging, frames, CLI).
-from wrapkit.client import BaseClient
-from wrapkit.frames import as_polars as _to_polars
-from wrapkit.http import RateLimit, RetryPolicy
-from wrapkit.incremental import read_existing, select_new, upsert
-from wrapkit.io import write_frame
-from wrapkit.log import package_logger
+from wrapkit.client import BaseClient  # For the shared HTTP client base
+from wrapkit.frames import as_polars as _to_polars  # For converting results to polars
+from wrapkit.http import (
+    RateLimit,  # For FRED's rate limits
+    RetryPolicy,  # For the retry policy base
+)
+from wrapkit.incremental import (
+    read_existing,  # For reading a stored extract
+    select_new,  # For picking new and revised rows
+    upsert,  # For merging fresh rows into an extract
+)
+from wrapkit.io import write_frame  # For writing a frame in the chosen format
+from wrapkit.log import package_logger  # For the package logger
 
 from pyfred.frames import (
-    _days,
-    _last_date,
-    _listing,
-    _observation_frame,
-    _observation_rows,
-    _tidy,
-    _unit_label,
+    _days,  # For parsing day columns
+    _last_date,  # For the last stored date of a CSV
+    _listing,  # For typed listing frames
+    _observation_frame,  # For stacking observation rows into a frame
+    _observation_rows,  # For turning observations into long rows
+    _tidy,  # For the shared tidy shape
+    _unit_label,  # For describing transformed units
 )
 from pyfred.queries import (
-    _REALTIME,
-    UNITS,
-    _choice,
-    _ids,
-    _is_realtime,
-    _observation_queries,
-    _output_type,
-    _raw_value,
-    _realtime_params,
-    _release_id,
-    _span,
-    _tag_list,
+    _REALTIME,  # For the real-time column names
+    UNITS,  # For the units transformations
+    _choice,  # For checking coded options
+    _ids,  # For normalising series ids
+    _is_realtime,  # For telling real-time queries
+    _observation_queries,  # For the observation query parameters
+    _output_type,  # For checking the output type
+    _raw_value,  # For rendering raw parameters
+    _realtime_params,  # For the real-time period parameters
+    _release_id,  # For checking release ids
+    _span,  # For parsing pairs of date bounds
+    _tag_list,  # For joining tag names
 )
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    import datetime as dt
-    from collections.abc import Iterable, Mapping, Sequence
+    import datetime as dt  # For annotating date arguments
+    from collections.abc import (
+        Iterable,  # For annotating id iterables
+        Mapping,  # For annotating option mappings
+        Sequence,  # For annotating parameter sequences
+    )
 
-    import polars as pl
-    import requests
-    from wrapkit.io import FrameFormat
+    import polars as pl  # For annotating polars results
+    import requests  # For annotating the session and responses
+    from wrapkit.io import FrameFormat  # For annotating the output format
 
 # Package name.
 _PACKAGE = "pyfred"
@@ -141,13 +158,13 @@ _RATE_WINDOW = 60.0
 
 
 class _FredRetryPolicy(RetryPolicy):
-    """A :class:`RetryPolicy` that waits out FRED's one-minute window on a 429."""
+    """This class is a :class:`RetryPolicy` that waits out FRED's one-minute window on a 429."""
 
     def wait(
         self, attempt: int, status: int | None = None, retry_after: str | None = None
     ) -> float:
         """
-        Return how long to wait after failed attempt ``attempt``.
+        This method returns how long to wait after failed attempt ``attempt``.
 
         A 429 waits at least :data:`_RATE_WINDOW` seconds, so the retry falls
         in a fresh window; other failures back off as usual.
@@ -189,7 +206,7 @@ _log = package_logger(_PACKAGE)
 # --------------------------------------------------------------------------- #
 class FredClient(BaseClient):
     """
-    Client for the FRED and ALFRED API of the Federal Reserve Bank of St. Louis.
+    This class is the client for the FRED and ALFRED API of the Federal Reserve Bank of St. Louis.
 
     One instance describes, searches and browses series and reads their
     observations (current or as of past vintages) into typed DataFrames,
@@ -244,7 +261,7 @@ class FredClient(BaseClient):
         session: requests.Session | None = None,
     ) -> None:
         """
-        Initialise the client; performs no network access.
+        This method initialises the client; performs no network access.
 
         Args:
             api_key (str | None): FRED API key; the ``FRED_API_KEY``
@@ -277,7 +294,7 @@ class FredClient(BaseClient):
     @override
     def _resolve_key(self, api_key: str | None) -> str | None:
         """
-        Return the API key (``api_key``, else ``FRED_API_KEY``), stripped.
+        This method returns the API key (``api_key``, else ``FRED_API_KEY``), stripped.
 
         Args:
             api_key (str | None): The ``api_key`` argument.
@@ -301,7 +318,7 @@ class FredClient(BaseClient):
     @override
     def _check(self, resp: requests.Response, label: str) -> None:
         """
-        Turn an HTTP error answer into a short, keyless ``RuntimeError``.
+        This method turns an HTTP error answer into a short, keyless ``RuntimeError``.
 
         FRED's error answers can quote the key: the message is masked with
         :meth:`~wrapkit.client.BaseClient._mask`, as every message built
@@ -321,7 +338,7 @@ class FredClient(BaseClient):
     @override
     def _decode_json(self, resp: requests.Response, label: str) -> dict[str, Any]:
         """
-        Decode a successful answer, which must be a JSON object.
+        This method decodes a successful answer, which must be a JSON object.
 
         Args:
             resp (requests.Response): The answer.
@@ -350,7 +367,7 @@ class FredClient(BaseClient):
         self, endpoint: str, params: Sequence[tuple[str, str]] = ()
     ) -> dict[str, Any]:
         """
-        Perform one GET below :data:`BASE_URL` and return the decoded JSON.
+        This method performs one GET below :data:`BASE_URL` and returns the decoded JSON.
 
         Calls the API through :meth:`~wrapkit.client.BaseClient._send`
         (retrying 429/5xx answers and dropped connections) and turns an error
@@ -379,7 +396,7 @@ class FredClient(BaseClient):
         self, endpoint: str, params: Sequence[tuple[str, str]] = ()
     ) -> tuple[dict[str, Any], pd.Timestamp | None]:
         """
-        Perform one GET below :data:`V2_URL` and return the decoded JSON.
+        This method performs one GET below :data:`V2_URL` and returns the decoded JSON.
 
         API version 2 takes the key in an ``Authorization: Bearer`` header
         (never in the URL) and answers errors as ``{"code", "message"}``.
@@ -415,7 +432,7 @@ class FredClient(BaseClient):
         max_rows: int | None = None,
     ) -> list[Any]:
         """
-        Read every item of a list endpoint, one page of ``page_size`` at a time.
+        This method reads every item of a list endpoint, one page of ``page_size`` at a time.
 
         Args:
             endpoint (str): The endpoint.
@@ -461,7 +478,7 @@ class FredClient(BaseClient):
         self, endpoint: str, **params: str | int | Sequence[str | int]
     ) -> dict[str, Any]:
         """
-        Call any FRED endpoint and return its decoded JSON answer.
+        This method calls any FRED endpoint and returns its decoded JSON answer.
 
         The escape hatch for endpoints without a method here (``sources``,
         ``release/dates``, ``series/categories``, ``related_tags``, ...). The
@@ -500,7 +517,7 @@ class FredClient(BaseClient):
         realtime_end: str | dt.date | None = None,
     ) -> pd.DataFrame:
         """
-        Describe one or more series (one request per series).
+        This method describes one or more series (one request per series).
 
         Args:
             series_ids (str | Iterable[str]): Series ids, such as ``"GDP"`` or
@@ -543,7 +560,7 @@ class FredClient(BaseClient):
         max_results: int | None = 1000,
     ) -> pd.DataFrame:
         """
-        Search series by words in their title and notes, or by id.
+        This method searches series by words in their title and notes, or by id.
 
         Args:
             text (str): The words (``"real gdp"``); with
@@ -584,7 +601,7 @@ class FredClient(BaseClient):
         sort_order: str | None,
     ) -> list[tuple[str, str]]:
         """
-        Build the filter and order parameters shared by the series lists.
+        This method builds the filter and order parameters shared by the series lists.
 
         Args:
             tags (str | Iterable[str] | None): Required tags.
@@ -621,7 +638,7 @@ class FredClient(BaseClient):
         realtime_end: str | dt.date | None = None,
     ) -> pd.DataFrame:
         """
-        List the dates on which a series was released or revised (ALFRED).
+        This method lists the dates on which a series was released or revised (ALFRED).
 
         Pass any of them back as ``vintage_dates`` to
         :meth:`observations` to read the series as it stood that day.
@@ -652,7 +669,7 @@ class FredClient(BaseClient):
 
     def category(self, category_id: int = 0) -> pd.DataFrame:
         """
-        Describe a category (``0`` is the root).
+        This method describes a category (``0`` is the root).
 
         Args:
             category_id (int): The category.
@@ -665,7 +682,7 @@ class FredClient(BaseClient):
 
     def categories(self, parent_id: int = 0) -> pd.DataFrame:
         """
-        List the child categories of a category (the top level by default).
+        This method lists the child categories of a category (the top level by default).
 
         Args:
             parent_id (int): The parent category; ``0`` is the root.
@@ -690,7 +707,7 @@ class FredClient(BaseClient):
         max_results: int | None = None,
     ) -> pd.DataFrame:
         """
-        List the series in a category.
+        This method lists the series in a category.
 
         Args:
             category_id (int): The category.
@@ -718,7 +735,7 @@ class FredClient(BaseClient):
 
     def releases(self, max_results: int | None = None) -> pd.DataFrame:
         """
-        List every release of economic data (GDP, the employment situation, ...).
+        This method lists every release of economic data (GDP, the employment situation, ...).
 
         Args:
             max_results (int | None): Stop after this many releases.
@@ -733,7 +750,7 @@ class FredClient(BaseClient):
 
     def release(self, release_id: int) -> pd.DataFrame:
         """
-        Describe one release.
+        This method describes one release.
 
         Args:
             release_id (int): The release (``53`` is Gross Domestic Product).
@@ -758,7 +775,7 @@ class FredClient(BaseClient):
         max_results: int | None = None,
     ) -> pd.DataFrame:
         """
-        List the series of a release.
+        This method lists the series of a release.
 
         Args:
             release_id (int): The release.
@@ -795,7 +812,7 @@ class FredClient(BaseClient):
         max_results: int | None = 1000,
     ) -> pd.DataFrame:
         """
-        List FRED tags (the labels series are filtered by).
+        This method lists FRED tags (the labels series are filtered by).
 
         Args:
             search_text (str | None): Words to match in tag names and notes.
@@ -828,7 +845,7 @@ class FredClient(BaseClient):
     # ------------------------------------------------------------------ #
     def _unit(self, series_id: str, units: str | None) -> str | None:
         """
-        Return the unit of a series' values, fetching its metadata once.
+        This method returns the unit of a series' values, fetching its metadata once.
 
         Args:
             series_id (str): The series.
@@ -895,7 +912,7 @@ class FredClient(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch the observations of one or more series, paging automatically.
+        This method fetches the observations of one or more series, paging automatically.
 
         The default frame holds the API's rows, stacked: ``series_id``,
         ``date`` and ``value`` (float64; FRED's ``"."`` for a missing value
@@ -982,7 +999,7 @@ class FredClient(BaseClient):
         self, frame: pd.DataFrame, units: str | None, *, realtime: bool
     ) -> pd.DataFrame:
         """
-        Put an observation frame into the shared tidy shape.
+        This method puts an observation frame into the shared tidy shape.
 
         Args:
             frame (pd.DataFrame): From :func:`_observation_frame`.
@@ -1025,7 +1042,7 @@ class FredClient(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch the observations of every series of a release in bulk (API v2).
+        This method fetches the observations of every series of a release in bulk (API v2).
 
         One request returns up to 500,000 observations across all the series
         of a release (``53`` is Gross Domestic Product), so a whole release
@@ -1105,7 +1122,7 @@ class FredClient(BaseClient):
 
     def _release_pages(self, release_id: int) -> tuple[list[dict[str, Any]], bool]:
         """
-        Read every page of a release once, following the cursor.
+        This method reads every page of a release once, following the cursor.
 
         Args:
             release_id (int): The release.
@@ -1167,7 +1184,7 @@ class FredClient(BaseClient):
         self, series_ids: str | Iterable[str], kwargs: Mapping[str, Any]
     ) -> pd.DataFrame:
         """
-        Run :meth:`observations` for a pandas result, ignoring ``as_polars``.
+        This method runs :meth:`observations` for a pandas result, ignoring ``as_polars``.
 
         Args:
             series_ids (str | Iterable[str]): The series.
@@ -1190,7 +1207,7 @@ class FredClient(BaseClient):
         kwargs: Mapping[str, Any],
     ) -> Path:
         """
-        Fetch with :meth:`observations` and write the result.
+        This method fetches with :meth:`observations` and writes the result.
 
         Args:
             path (str | Path): Destination.
@@ -1210,7 +1227,7 @@ class FredClient(BaseClient):
         self, path: str | Path, series_ids: str | Iterable[str], **kwargs: Any
     ) -> Path:
         """
-        Fetch with :meth:`observations` and write a CSV.
+        This method fetches with :meth:`observations` and writes a CSV.
 
         Args:
             path (str | Path): Destination ``.csv`` path.
@@ -1226,7 +1243,7 @@ class FredClient(BaseClient):
         self, path: str | Path, series_ids: str | Iterable[str], **kwargs: Any
     ) -> Path:
         """
-        Fetch with :meth:`observations` and write an Excel workbook (sheet ``data``).
+        This method fetches with :meth:`observations` and writes an Excel workbook (sheet ``data``).
 
         Args:
             path (str | Path): Destination ``.xlsx`` path.
@@ -1242,7 +1259,7 @@ class FredClient(BaseClient):
         self, path: str | Path, series_ids: str | Iterable[str], **kwargs: Any
     ) -> Path:
         """
-        Fetch with :meth:`observations` and write a Parquet file.
+        This method fetches with :meth:`observations` and writes a Parquet file.
 
         Args:
             path (str | Path): Destination ``.parquet`` path.
@@ -1258,7 +1275,7 @@ class FredClient(BaseClient):
         self, path: str | Path, series_ids: str | Iterable[str], **kwargs: Any
     ) -> Path:
         """
-        Fetch with :meth:`observations` and write JSON records (ISO dates).
+        This method fetches with :meth:`observations` and writes JSON records (ISO dates).
 
         Args:
             path (str | Path): Destination ``.json`` path.
@@ -1278,7 +1295,7 @@ class FredClient(BaseClient):
         kwargs: Mapping[str, Any],
     ) -> tuple[list[str], list[str], tuple[str, ...]]:
         """
-        Return the key, compared and date columns of an extract.
+        This method returns the key, compared and date columns of an extract.
 
         A plain extract is keyed by series and observation date; a real-time
         one also by ``realtime_start``, so every vintage of a value is its own
@@ -1308,7 +1325,7 @@ class FredClient(BaseClient):
         **kwargs: Any,
     ) -> pd.DataFrame:
         """
-        Fetch only the observations missing from an already-extracted set.
+        This method fetches only the observations missing from an already-extracted set.
 
         The file-free building block behind :meth:`update_csv`: it fetches with
         :meth:`observations` and returns the rows whose key (series and date;
@@ -1349,7 +1366,7 @@ class FredClient(BaseClient):
         **kwargs: Any,
     ) -> pd.DataFrame:
         """
-        Incrementally update a CSV with new and revised observations.
+        This method incrementally updates a CSV with new and revised observations.
 
         On the first run the full extract is written. Later runs of a plain
         query re-fetch only from ``lookback_days`` (two years by default)
@@ -1404,7 +1421,7 @@ class FredClient(BaseClient):
 
 def _error_text(resp: requests.Response) -> str:
     """
-    Extract a short error message from a FRED error answer.
+    This function extracts a short error message from a FRED error answer.
 
     FRED answers errors with JSON such as ``{"error_code": 400,
     "error_message": "Bad Request.  ..."}`` (version 2: ``{"code": 404,
@@ -1430,7 +1447,7 @@ def _error_text(resp: requests.Response) -> str:
 
 def _served_at(resp: requests.Response) -> pd.Timestamp | None:
     """
-    Read the server's time of an answer from its ``Date`` header.
+    This function reads the server's time of an answer from its ``Date`` header.
 
     Args:
         resp (requests.Response): The answer.
@@ -1450,7 +1467,7 @@ def _served_at(resp: requests.Response) -> pd.Timestamp | None:
 
 def _truthy(value: object) -> bool:
     """
-    Read a flag that FRED may send as a JSON boolean or as text.
+    This function reads a flag that FRED may send as a JSON boolean or as text.
 
     Args:
         value (object): ``True``, ``"true"``, ``False``, ``"false"`` or ``None``.

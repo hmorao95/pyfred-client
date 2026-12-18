@@ -1,20 +1,25 @@
-"""Tests for pyfred.queries: argument checks and query parameters."""
+"""This module tests pyfred.queries: argument checks and query parameters."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import Any
+from typing import Any  # For loose parameter types
 
-import pandas as pd
-import pytest
+import pandas as pd  # For timestamp arguments
+import pytest  # For parametrised cases and raises
 
-from pyfred import EARLIEST, LATEST, UNITS, queries
+from pyfred import (
+    EARLIEST,  # For the earliest real-time day
+    LATEST,  # For the latest real-time day
+    UNITS,  # For the units codes
+    queries,  # For the query helpers under test
+)
 
 
 # --------------------------------------------------------------------------- #
 # Arguments
 # --------------------------------------------------------------------------- #
 def test_ids_and_lists() -> None:
-    """Ids are split, upper-cased and deduplicated; tags keep their blanks."""
+    """This function checks that ids are split, upper-cased and deduplicated; tags keep their blanks."""
     assert queries._ids("gdp, unrate;GDP") == ["GDP", "UNRATE"]
     assert queries._ids(["dgs10", "dgs2"]) == ["DGS10", "DGS2"]
     assert queries._texts(10) == ["10"]
@@ -43,12 +48,12 @@ def test_ids_and_lists() -> None:
     ],
 )
 def test_day(value: Any, *, end: bool, expected: str | None) -> None:
-    """Dates and periods become ISO days; an end covers its whole period."""
+    """This function checks that dates and periods become ISO days; an end covers its whole period."""
     assert queries._day(value, end=end) == expected
 
 
 def test_day_and_span_errors() -> None:
-    """Bad dates and reversed bounds are refused."""
+    """This function checks that bad dates and reversed bounds are refused."""
     with pytest.raises(ValueError, match="Cannot parse date '2024-02-30'"):
         queries._day("2024-02-30")
     with pytest.raises(ValueError, match="Cannot parse period"):
@@ -58,7 +63,7 @@ def test_day_and_span_errors() -> None:
 
 
 def test_choices() -> None:
-    """Coded options are checked against the documented codes."""
+    """This function checks that coded options are checked against the documented codes."""
     assert queries._choice("units", " PCH ", UNITS) == "pch"
     assert queries._choice("units", None, UNITS) is None
     with pytest.raises(ValueError, match="Unknown units 'pct'"):
@@ -71,7 +76,7 @@ def test_choices() -> None:
 
 
 def test_vintages() -> None:
-    """Vintage dates are parsed, sorted and deduplicated."""
+    """This function checks that vintage dates are parsed, sorted and deduplicated."""
     assert queries._vintages("2020-02-01,2019-01-01, 2020-02-01") == [
         "2019-01-01",
         "2020-02-01",
@@ -86,7 +91,7 @@ def test_vintages() -> None:
 
 
 def test_is_realtime() -> None:
-    """Real-time mode follows the real-time options."""
+    """This function checks that real-time mode follows the real-time options."""
     assert not queries._is_realtime({})
     assert not queries._is_realtime({"output_type": 1, "units": "pch"})
     assert queries._is_realtime({"output_type": "4"})

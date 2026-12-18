@@ -1,20 +1,30 @@
-"""Tests for pyfred.cli; the network is faked throughout."""
+"""This module tests pyfred.cli; the network is faked throughout."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import json
-import logging
-import sys
-from pathlib import Path
-from typing import Any
+import json  # For reading raw JSON output
+import logging  # For logging a line that quotes the key
+import sys  # For setting the command line main() reads
+from pathlib import Path  # For the temporary folder
+from typing import Any  # For loose fixture types
 
-import fire
-import pandas as pd
-import pytest
+import fire  # For running commands the way the console script does
+import pandas as pd  # For reading written CSV files
+import pytest  # For fixtures, monkeypatching and raises
 
-from fakes import FAKE_KEY, FakeFred, FakeSession, gdp_pages, session_client
-from pyfred import EARLIEST, KEY_ENV, FredClient
-from pyfred import cli as cli_module
+from fakes import (
+    FAKE_KEY,  # For the fake key
+    FakeFred,  # For the fake service
+    FakeSession,  # For a queued fake session
+    gdp_pages,  # For two pages of release 53
+    session_client,  # For clients on a fake session
+)
+from pyfred import (
+    EARLIEST,  # For the earliest real-time day
+    KEY_ENV,  # For the key's variable name
+    FredClient,  # For annotating the client
+)
+from pyfred import cli as cli_module  # For the CLI module under test
 
 
 # --------------------------------------------------------------------------- #
@@ -22,14 +32,14 @@ from pyfred import cli as cli_module
 # --------------------------------------------------------------------------- #
 @pytest.fixture
 def cli(client: FredClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
-    """The CLI class, building the fake-backed client, run from ``tmp_path``."""
+    """This function returns the CLI class, building the fake-backed client, run from ``tmp_path``."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli_module, "FredClient", lambda: client)
     return cli_module._Cli
 
 
 def test_cli_browsing(cli: Any, fake: FakeFred) -> None:
-    """Listings print without long notes."""
+    """This function checks that listings print without long notes."""
     listing = fire.Fire(cli, command=["series", "GNPCA,GDP"])
     assert "Real Gross National Product" in listing
     assert "BEA Account Code" not in listing
@@ -57,7 +67,7 @@ def test_cli_browsing(cli: Any, fake: FakeFred) -> None:
 def test_cli_release_observations(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The bulk read prints a table or writes a file."""
+    """This function checks that the bulk read prints a table or writes a file."""
     monkeypatch.chdir(tmp_path)
     session = FakeSession(*gdp_pages(), *gdp_pages())
     monkeypatch.setattr(cli_module, "FredClient", lambda: session_client(session))
@@ -72,7 +82,7 @@ def test_cli_release_observations(
 
 
 def test_cli_observations_and_out(cli: Any, tmp_path: Path, fake: FakeFred) -> None:
-    """Observations print, or are written to outputs/."""
+    """This function checks that observations print, or are written to outputs/."""
     text = fire.Fire(
         cli,
         command=[
@@ -110,7 +120,7 @@ def test_cli_observations_and_out(cli: Any, tmp_path: Path, fake: FakeFred) -> N
 
 
 def test_cli_update_csv(cli: Any, fake: FakeFred) -> None:
-    """The look-back applies on later runs, not --start."""
+    """This function checks that the look-back applies on later runs, not --start."""
     command = [
         "update-csv",
         "gnp.csv",
@@ -138,7 +148,7 @@ def test_cli_update_csv(cli: Any, fake: FakeFred) -> None:
 def test_cli_update_csv_start_on_empty_file(
     cli: Any, fake: FakeFred, tmp_path: Path, content: str
 ) -> None:
-    """A zero-byte or header-only CSV is still a first run: --start applies."""
+    """This function checks that a zero-byte or header-only CSV is still a first run: --start applies."""
     target = tmp_path / "outputs" / "gnp.csv"
     target.parent.mkdir()
     target.write_text(content)
@@ -149,7 +159,7 @@ def test_cli_update_csv_start_on_empty_file(
 def test_main_turns_errors_into_exit_code(
     cli: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An expected error prints one line and exits with code 1."""
+    """This function checks that an expected error prints one line and exits with code 1."""
     monkeypatch.setattr(
         sys, "argv", ["pyfred-client", "observations", "GDP", "--units", "pct"]
     )
@@ -162,7 +172,7 @@ def test_main_turns_errors_into_exit_code(
 def test_main_without_key(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    """The CLI without a key says how to set one."""
+    """This function checks that the CLI without a key says how to set one."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv(KEY_ENV)
     monkeypatch.setattr(sys, "argv", ["pyfred-client", "series", "GDP"])
@@ -174,7 +184,7 @@ def test_main_without_key(
 def test_main_runs_and_logs_to_file_without_key(
     cli: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The log file records the run, never the key."""
+    """This function checks that the log file records the run, never the key."""
     monkeypatch.setattr(
         sys,
         "argv",
@@ -188,7 +198,7 @@ def test_main_runs_and_logs_to_file_without_key(
 
 
 def test_cli_entry_point_runs_main(monkeypatch: pytest.MonkeyPatch) -> None:
-    """cli() runs main(), the console script's entry point."""
+    """This function checks that cli() runs main(), the console script's entry point."""
     calls: list[str] = []
     monkeypatch.setattr(cli_module, "main", lambda: calls.append("main"))
     cli_module.cli()

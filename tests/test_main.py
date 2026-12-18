@@ -1,25 +1,25 @@
-"""Tests for python -m pyfred."""
+"""This module tests python -m pyfred."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import os
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs python -m pyfred --help
-import sys
-from pathlib import Path
+import os  # For the system root the child process needs
+import subprocess  # For the child process  # ruff: ignore[suspicious-subprocess-import] - runs python -m pyfred --help
+import sys  # For the running interpreter
+from pathlib import Path  # For the project root
 
-from pyfred import __main__ as entry
-from pyfred import cli
+from pyfred import __main__ as entry  # For the __main__ module under test
+from pyfred import cli  # For the CLI module __main__ calls
 
 ROOT = Path(__file__).parents[1]
 
 
 def test_main_module_runs_cli() -> None:
-    """Check that python -m pyfred runs the console-script entry point."""
+    """This function checks that python -m pyfred runs the console-script entry point."""
     assert vars(entry)["cli"] is cli.cli
 
 
 def test_python_dash_m_help() -> None:
-    """Check that python -m pyfred --help shows the help and exits 0."""
+    """This function checks that python -m pyfred --help shows the help and exits 0."""
     result = subprocess.run(
         [sys.executable, "-m", "pyfred", "--help"],
         capture_output=True,

@@ -1,12 +1,12 @@
-"""Tests for pyfred.frames."""
+"""This module tests pyfred.frames."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from pyfred import frames
+from pyfred import frames  # For the frame helpers under test
 
 
 def test_observation_rows_with_leading_digit() -> None:
-    """A series id that starts with a digit gets a leading underscore."""
+    """This function checks that a series id that starts with a digit gets a leading underscore."""
     rows = frames._observation_rows(
         [{"date": "2020-01-01", "_4BIGEURORECP_20200105": "1.5", "other": "x"}],
         "4BIGEURORECP",
