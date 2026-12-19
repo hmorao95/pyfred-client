@@ -14,6 +14,7 @@ import pandas as pd  # For missing-value checks and expected frames
 import polars as pl  # For checking polars results
 import pytest  # For approximate values, raises and fixtures
 import requests  # For the default session type and transport errors
+from wrapkit.incremental import SchemaChangeError  # For the column-change error
 
 from fakes import (
     FAKE_KEY,  # For the fake key
@@ -896,3 +897,13 @@ def test_update_csv_empty_files(client: FredClient, tmp_path: Path) -> None:
     assert len(client.update_csv(path, "GNPCA")) == 5
     path.write_text("series_id,date,value\n")
     assert frames._last_date(path) is None
+
+
+def test_update_csv_refuses_another_shape(client: FredClient, tmp_path: Path) -> None:
+    """This function checks that a tidy run on a default extract raises instead of mixing rows."""
+    path = tmp_path / "gnp.csv"
+    client.update_csv(path, "GNPCA")
+    written = path.read_bytes()
+    with pytest.raises(SchemaChangeError):
+        client.update_csv(path, "GNPCA", tidy=True)
+    assert path.read_bytes() == written

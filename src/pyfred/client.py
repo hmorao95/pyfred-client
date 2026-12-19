@@ -70,7 +70,7 @@ from wrapkit.http import (
 from wrapkit.incremental import (
     read_existing,  # For reading a stored extract
     select_new,  # For picking new and revised rows
-    upsert,  # For merging fresh rows into an extract
+    update_frame,  # For updating a stored CSV extract
 )
 from wrapkit.io import write_frame  # For writing a frame in the chosen format
 from wrapkit.log import package_logger  # For the package logger
@@ -1374,8 +1374,12 @@ class FredClient(BaseClient):
         FRED's sources revise recent history; a real-time query is re-fetched
         whole. The fresh rows are then upserted on the key (series and date;
         for a real-time query also ``realtime_start``): new rows are appended
-        and changed values overwrite stale ones; stored history is kept. Use
-        the same series and options on every run.
+        and changed values overwrite stale ones; stored history is kept. The
+        update is wrapkit's ``update_frame``: the file is sorted by the key
+        and has the same bytes on every run. Use the same series and options
+        on every run: a stored file with other columns (the tidy shape against
+        the default one, for example) raises
+        ``wrapkit.incremental.SchemaChangeError``.
 
         Args:
             path (str | Path): CSV to create or update in place.
@@ -1399,24 +1403,21 @@ class FredClient(BaseClient):
         ):
             options["start"] = (last - pd.Timedelta(days=lookback_days)).date()
         fresh = self._fetch(series_ids, options)
-        prior = read_existing(path, fresh, ["value"])
-        if prior.empty:
-            write_frame(fresh, path, "csv")
-            _log.info("Created %s with %d rows", path, len(fresh))
-            return fresh
-        delta = select_new(fresh, prior, keys, values, date_cols=dates)
-        if delta.empty:
-            _log.info("%s is already up to date", path)
-            return delta
-        combined = upsert(prior, fresh, keys, date_cols=dates)
-        write_frame(combined, path, "csv")
-        _log.info(
-            "Upserted %d new/revised rows into %s (%d rows total)",
-            len(delta),
-            path,
-            len(combined),
+        result = update_frame(
+            path, fresh, keys, value_cols=values, number_cols=["value"], date_cols=dates
         )
-        return delta
+        if result.created:
+            _log.info("Created %s with %d rows", path, result.rows)
+        elif not result.written:
+            _log.info("%s is already up to date", path)
+        else:
+            _log.info(
+                "Upserted %d new/revised rows into %s (%d rows total)",
+                len(result.changes),
+                path,
+                result.rows,
+            )
+        return result.changes
 
 
 def _error_text(resp: requests.Response) -> str:
