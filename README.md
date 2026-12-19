@@ -1,8 +1,12 @@
 # pyfred-client
+*This project is independent and not affiliated with or endorsed by the Federal Reserve Bank of St. Louis.*
+*It was built to make research data extraction from FRED and ALFRED less burdensome and more reproducible: every request is rate-limited, logged and recorded with its provenance.*
 
 [![Tests](https://github.com/hmorao95/pyfred-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pyfred-client/actions/workflows/ci.yml)
 [![Docs](https://github.com/hmorao95/pyfred-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/pyfred-client/actions/workflows/docs.yml)
 [![PyPI](https://img.shields.io/pypi/v/pyfred-client.svg)](https://pypi.org/project/pyfred-client/)
+[![Downloads](https://static.pepy.tech/badge/pyfred-client/month)](https://pepy.tech/projects/pyfred-client)
+[![GitHub release](https://img.shields.io/github/v/release/hmorao95/pyfred-client)](https://github.com/hmorao95/pyfred-client/releases)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
