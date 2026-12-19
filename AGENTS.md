@@ -315,4 +315,4 @@ committed or shipped in the package.
   `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
 - Publishing: a published GitHub release triggers `.github/workflows/publish.yml` (uv build +
   `uv publish` via PyPI Trusted Publishing, environment `pypi`, no token). It checks that the
-  tag, `pyproject.toml`, `__version__` and `CITATION.cff` agree first. wrapkit comes from PyPI (`>=0.4,<0.5`).
+  tag, `pyproject.toml`, `__version__` and `CITATION.cff` agree first. wrapkit comes from PyPI (`>=0.10,<0.11`).
