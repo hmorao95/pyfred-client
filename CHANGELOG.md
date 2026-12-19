@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Require wrapkit 0.10 (`wrapkit>=0.10,<0.11`). Every answer the client receives is now recorded with its time and hashes, the client can record and replay snapshots, and files written through `wrapkit.io.write_frame` are now the same bytes on every run and OS (CSV with `\n` line endings).
 - The test fixtures are now synthetic: every value, title, name, note and
   count from FRED's documentation examples was replaced with made-up ones.
 - Require wrapkit 0.9 (`wrapkit>=0.9,<0.10`).
