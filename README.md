@@ -229,9 +229,13 @@ tidy. The first run writes the full extract (from `start`, if given). Later
 runs re-fetch from `lookback_days` (730 by default: FRED's sources revise
 recent history) before the last stored date of the series that lags most,
 upsert, and leave the file untouched when nothing changed. A real-time query
-is re-fetched whole. It returns only the new or revised rows. Use the same
-series and options on every run; a comprehensive revision older than the
-window needs a run with an early `start`.
+is re-fetched whole. It returns only the new or revised rows. The update is
+wrapkit's `update_frame`, so the file is sorted by the key and has the same
+bytes on every run. Use the same series and options on every run: a stored
+file with other columns (the tidy shape against the default one) raises
+`wrapkit.incremental.SchemaChangeError` instead of mixing rows. A
+comprehensive revision older than the window needs a run with an early
+`start`.
 
 The upsert key is `series_id` and `date`; a real-time extract adds
 `realtime_start`, so each vintage of a value is its own row and a new vintage

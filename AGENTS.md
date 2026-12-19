@@ -49,7 +49,7 @@ log line and the key's masking, configured by class attributes such as
 `rate_limit`, `default_rate`, `retry_policy`, `key_env`, `key_params` and
 `force_user_agent`), the CLI log handlers and the `main()` runner, period parsing,
 the tidy frame and polars conversion, the incremental helpers
-(`read_existing`, `select_new`, `upsert`), the file writer and the Fire
+(`read_existing`, `select_new`, `update_frame`), the file writer and the Fire
 helpers. Fix shared bugs there, release a tag, then bump the pin here.
 
 What stays here: the FRED codes (`UNITS`, `FREQUENCIES`, `AGGREGATIONS`,
