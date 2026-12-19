@@ -12,10 +12,10 @@
   "offset": 0,
   "limit": 100000,
   "observations": [
-    {"realtime_start": "2013-08-14", "realtime_end": "2013-08-14", "date": "1929-01-01", "value": "1065.9"},
-    {"realtime_start": "2013-08-14", "realtime_end": "2013-08-14", "date": "1930-01-01", "value": "975.5"},
-    {"realtime_start": "2013-08-14", "realtime_end": "2013-08-14", "date": "1931-01-01", "value": "912.1"},
+    {"realtime_start": "2013-08-14", "realtime_end": "2013-08-14", "date": "1929-01-01", "value": "100.5"},
+    {"realtime_start": "2013-08-14", "realtime_end": "2013-08-14", "date": "1930-01-01", "value": "98.25"},
+    {"realtime_start": "2013-08-14", "realtime_end": "2013-08-14", "date": "1931-01-01", "value": "97.0"},
     {"realtime_start": "2013-08-14", "realtime_end": "2013-08-14", "date": "1932-01-01", "value": "."},
-    {"realtime_start": "2013-08-14", "realtime_end": "2013-08-14", "date": "1933-01-01", "value": "783.2"}
+    {"realtime_start": "2013-08-14", "realtime_end": "2013-08-14", "date": "1933-01-01", "value": "95.75"}
   ]
 }

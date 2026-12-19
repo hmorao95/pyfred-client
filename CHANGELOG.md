@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- The test fixtures are now synthetic: every value, title, name, note and
+  count from FRED's documentation examples was replaced with made-up ones.
 - Require wrapkit 0.9 (`wrapkit>=0.9,<0.10`).
 - Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
 - Error messages built from FRED's answers are masked by the client's own

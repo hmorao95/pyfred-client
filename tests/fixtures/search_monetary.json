@@ -11,7 +11,7 @@
       "id": "MSIM2",
       "realtime_start": "2017-08-01",
       "realtime_end": "2017-08-01",
-      "title": "Monetary Services Index: M2 (preferred)",
+      "title": "Synthetic Index A",
       "observation_start": "1967-01-01",
       "observation_end": "2013-12-01",
       "frequency": "Monthly",
@@ -23,13 +23,13 @@
       "last_updated": "2014-01-17 07:16:44-06",
       "popularity": 34,
       "group_popularity": 33,
-      "notes": "The MSI measure the flow of monetary services."
+      "notes": "Made-up notes for the tests."
     },
     {
       "id": "MSIALLP",
       "realtime_start": "2017-08-01",
       "realtime_end": "2017-08-01",
-      "title": "Monetary Services Index: ALL Assets (preferred)",
+      "title": "Synthetic Index B",
       "observation_start": "1967-01-01",
       "observation_end": "2013-12-01",
       "frequency": "Monthly",
@@ -46,7 +46,7 @@
       "id": "MSIM1P",
       "realtime_start": "2017-08-01",
       "realtime_end": "2017-08-01",
-      "title": "Monetary Services Index: M1 (preferred)",
+      "title": "Synthetic Index C",
       "observation_start": "1967-01-01",
       "observation_end": "2013-12-01",
       "frequency": "Monthly",

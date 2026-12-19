@@ -41,19 +41,19 @@ def cli(client: FredClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 def test_cli_browsing(cli: Any, fake: FakeFred) -> None:
     """This function checks that listings print without long notes."""
     listing = fire.Fire(cli, command=["series", "GNPCA,GDP"])
-    assert "Real Gross National Product" in listing
-    assert "BEA Account Code" not in listing
+    assert "Synthetic Annual Series" in listing
+    assert "Account Code" not in listing
     found = fire.Fire(
         cli, command=["search", "monetary", "--tags", "usa;m2", "--max-results", "1"]
     )
     assert "MSIM2" in found
     assert fake.calls[-1][1]["tag_names"] == "usa;m2"
     assert "1958-12-21" in fire.Fire(cli, command=["vintage-dates", "GNPCA"])
-    assert "Trade Balance" in fire.Fire(cli, command=["category", "125"])
-    assert "Exports" in fire.Fire(cli, command=["categories", "13"])
+    assert "Category Four" in fire.Fire(cli, command=["category", "125"])
+    assert "Category One" in fire.Fire(cli, command=["categories", "13"])
     assert "MSIALLP" in fire.Fire(cli, command=["category-series", "125"])
-    assert "Advance Monthly Sales" in fire.Fire(cli, command=["releases"])
-    assert "Gross Domestic Product" in fire.Fire(cli, command=["release", "53"])
+    assert "Test Release One" in fire.Fire(cli, command=["releases"])
+    assert "Test Release Two" in fire.Fire(cli, command=["release", "53"])
     assert "MSIM1P" in fire.Fire(
         cli, command=["release-series", "53", "--max-results", "5"]
     )

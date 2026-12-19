@@ -6,18 +6,18 @@
       "id": "GNPCA",
       "realtime_start": "2013-08-14",
       "realtime_end": "2013-08-14",
-      "title": "Real Gross National Product",
+      "title": "Synthetic Annual Series",
       "observation_start": "1929-01-01",
       "observation_end": "2012-01-01",
       "frequency": "Annual",
       "frequency_short": "A",
-      "units": "Billions of Chained 2009 Dollars",
-      "units_short": "Bil. of Chn. 2009 $",
+      "units": "Index 2009=100",
+      "units_short": "Index 2009=100",
       "seasonal_adjustment": "Not Seasonally Adjusted",
       "seasonal_adjustment_short": "NSA",
       "last_updated": "2013-07-31 09:26:16-05",
       "popularity": 39,
-      "notes": "BEA Account Code: A001RX1"
+      "notes": "Account Code: TEST-001"
     }
   ]
 }
