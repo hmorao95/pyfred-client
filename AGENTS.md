@@ -34,8 +34,9 @@ Layout:
 - `tests/`: network-mocked pytest suite, one `test_<module>.py` per module,
   plus `test_live.py` (one test marked `live`, skipped without
   `FRED_API_KEY`). `fakes.py` holds the fake service and session;
-  `conftest.py` the shared fixtures. `tests/fixtures/` holds small answers
-  modelled on the examples in the FRED API documentation (see below).
+  `conftest.py` the shared fixtures. `tests/fixtures/` holds synthetic answers
+  in the shape of FRED API answers, with made-up values, titles and names;
+  keep any new fixture synthetic (see below).
 - `docs/`: Sphinx site (the Docs workflow builds it; Pages deploys only once
   the repo is public).
 - `outputs/`: default destination for CLI extracts (contents gitignored).
@@ -163,7 +164,7 @@ point says which.
   `series/vintagedates`, 1,000 for `series/search`, `category/series`,
   `releases`, `release/series` and `tags`. `_paged` uses those, stopping at a
   short page or when `count` is reached.
-- Observation values are text (`"1065.9"`). That a missing value is `"."`
+- Observation values are text (`"100.5"`). That a missing value is `"."`
   comes from common knowledge of the API (and the brief for this wrapper):
   the observations page does not say, and the fixtures' `.` rows were added
   by hand. `_numbers` turns `.` into NaN.

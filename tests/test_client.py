@@ -51,7 +51,7 @@ def test_observations_frame(client: FredClient, fake: FakeFred) -> None:
     assert frame["value"].dtype == "float64"
     assert str(frame["series_id"].dtype) == "string"
     assert list(frame["date"].dt.year) == [1929, 1930, 1931, 1932]
-    assert frame["value"].iloc[0] == pytest.approx(1065.9)
+    assert frame["value"].iloc[0] == pytest.approx(100.5)
     assert pd.isna(frame["value"].iloc[-1])
     params = fake.observation_calls()[0]
     assert params == {
@@ -98,7 +98,7 @@ def test_observations_realtime(client: FredClient, fake: FakeFred) -> None:
     ]
     assert frame["realtime_end"].dtype == "datetime64[ns]"
     first_quarter = frame[frame["date"] == pd.Timestamp("2013-01-01")]
-    assert list(first_quarter["value"]) == [15965.6, 15984.1, 15963.4]
+    assert list(first_quarter["value"]) == [2000.5, 2010.25, 2005.0]
     assert pd.isna(first_quarter["realtime_end"].iloc[-1])  # still current
     assert frame["realtime_start"].min() == pd.Timestamp(EARLIEST)
     params = fake.observation_calls()[-1]
@@ -166,7 +166,7 @@ def test_tidy_shape_and_units(client: FredClient, fake: FakeFred) -> None:
     units = dict(zip(tidy["series_id"], tidy["unit"], strict=False))
     assert units == {
         "GDP": "Billions of Dollars",
-        "GNPCA": "Billions of Chained 2009 Dollars",
+        "GNPCA": "Index 2009=100",
     }
     client.observations("GDP", units="pch", tidy=True)
     series_calls = [p["series_id"] for e, p in fake.calls if e == "series"]
@@ -233,7 +233,7 @@ def test_series_metadata(client: FredClient, fake: FakeFred) -> None:
     meta = client.series("GNPCA,GDP")
     assert list(meta["series_id"]) == ["GNPCA", "GDP"]
     row = meta.iloc[0]
-    assert row["title"] == "Real Gross National Product"
+    assert row["title"] == "Synthetic Annual Series"
     assert row["observation_start"] == pd.Timestamp("1929-01-01")
     assert row["last_updated"] == pd.Timestamp("2013-07-31 14:26:16", tz="UTC")
     assert str(meta["popularity"].dtype) == "Int64"
@@ -293,7 +293,7 @@ def test_vintage_dates(client: FredClient, fake: FakeFred) -> None:
 def test_categories_releases_tags(client: FredClient, fake: FakeFred) -> None:
     """This function checks that categories, releases and tags are listed and typed."""
     assert client.category(125).to_dict("records") == [
-        {"category_id": 125, "name": "Trade Balance", "parent_id": 13}
+        {"category_id": 125, "name": "Category Four", "parent_id": 13}
     ]
     children = client.categories(13)
     assert list(children["category_id"])[:2] == [16, 17]
@@ -303,7 +303,7 @@ def test_categories_releases_tags(client: FredClient, fake: FakeFred) -> None:
     releases = client.releases()
     assert list(releases["release_id"]) == [9, 53]
     assert bool(releases["press_release"].iloc[0])
-    assert client.release(53)["name"].iloc[0] == "Gross Domestic Product"
+    assert client.release(53)["name"].iloc[0] == "Test Release Two"
     in_release = client.release_series(53, order_by="title")
     assert len(in_release) == 3
     assert fake.calls[-1][1]["order_by"] == "title"

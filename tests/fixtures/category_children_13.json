@@ -1,9 +1,9 @@
 {
   "categories": [
-    {"id": 16, "name": "Exports", "parent_id": 13},
-    {"id": 17, "name": "Imports", "parent_id": 13},
-    {"id": 3000, "name": "Income Payments & Receipts", "parent_id": 13},
-    {"id": 125, "name": "Trade Balance", "parent_id": 13},
-    {"id": 127, "name": "U.S. International Finance", "parent_id": 13}
+    {"id": 16, "name": "Category One", "parent_id": 13},
+    {"id": 17, "name": "Category Two", "parent_id": 13},
+    {"id": 3000, "name": "Category Three", "parent_id": 13},
+    {"id": 125, "name": "Category Four", "parent_id": 13},
+    {"id": 127, "name": "Category Five", "parent_id": 13}
   ]
 }

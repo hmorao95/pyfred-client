@@ -378,8 +378,7 @@ tests/
   test_main.py        Tests for python -m pyfred.
   test_queries.py     Tests for pyfred.queries: argument checks and query
                       parameters.
-  fixtures/           Recorded or synthetic answers; NOTICE.md gives their
-                      source.
+  fixtures/           Synthetic answers; NOTICE.md says how they were made.
 docs/                 Sphinx site.
 ```
 
@@ -440,8 +439,8 @@ through the [FRED API](https://fred.stlouisfed.org/docs/api/fred/), under the
   was accessed through FRED (the "Cite" tab under each FRED graph gives the
   wording).
 
-The files in `tests/fixtures/` are small answers modelled on the examples in
-the FRED API documentation (see `tests/fixtures/NOTICE.md`).
+The files in `tests/fixtures/` are synthetic: made-up values in the shape of
+FRED API answers, with no FRED content (see `tests/fixtures/NOTICE.md`).
 
 This project is independent and not affiliated with or endorsed by the
 Federal Reserve Bank of St. Louis. This product uses the FRED® API but is not

@@ -2,7 +2,7 @@
 This module provides fakes shared by the tests.
 
 The tests never touch the network: a small in-memory FRED service
-(:class:`FakeFred`) answers the client with JSON trimmed from live answers
+(:class:`FakeFred`) answers the client with synthetic JSON answers
 (``tests/fixtures``), fed to it by monkeypatching
 :meth:`FredClient._request`, or a fake ``requests.Session``
 (:class:`FakeSession`) is put underneath it.
@@ -214,7 +214,7 @@ def v2_page(
     """This function returns one v2 page, with the server's Date header."""
     body: dict[str, Any] = {
         "has_more": cursor is not None,
-        "release": {"release_id": 53, "name": "Gross Domestic Product"},
+        "release": {"release_id": 53, "name": "Test Release Two"},
         "series": series,
     }
     if cursor is not None:
