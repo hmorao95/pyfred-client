@@ -277,7 +277,7 @@ class FredClient(BaseClient):
             ValueError: If no API key is given or set in ``FRED_API_KEY``
                 (and ``RateLimitError``, a ``ValueError``, if
                 ``requests_per_second`` is faster than :data:`RATE_LIMIT`).
-        """  # ruff: ignore[docstring-extraneous-exception] - raised by _resolve_key and the throttle, through BaseClient
+        """  # ruff: ignore[extraneous-docstring-exception] - raised by _resolve_key and the throttle, through BaseClient
         super().__init__(
             api_key=api_key,
             timeout=timeout,
