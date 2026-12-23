@@ -7,6 +7,7 @@ the tidy shape and the last date of a stored extract. No HTTP requests.
 
 from __future__ import annotations  # For postponed evaluation of annotations
 
+import datetime as dt  # For days outside the range of nanosecond timestamps
 import re  # For hour offsets in timestamps
 from typing import TYPE_CHECKING, Any  # For the type-checking guard and loose types
 
@@ -16,7 +17,9 @@ import pandas as pd  # For the frames built here
 from wrapkit.frames import tidy_frame  # For the shared tidy shape
 
 from pyfred.queries import (
+    _ISO_DAY,  # For telling a plain ISO day
     _REALTIME,  # For the real-time column names
+    EARLIEST,  # For a day every timestamp unit holds
     LATEST,  # For the latest real-time day
     UNITS,  # For the units transformations
 )
@@ -29,6 +32,9 @@ if TYPE_CHECKING:
 
 # A UTC offset given in hours only (FRED's ``2013-07-31 09:26:16-05``).
 _HOUR_OFFSET = re.compile(r"[+-]\d{2}$")
+
+# The first and last whole days a ``datetime64[ns]`` can hold.
+_NS_DAYS = ("1677-09-22", "2262-04-10")
 
 # Typed columns of the listing frames (series, releases, categories, tags).
 _DAY_COLUMNS = (
@@ -48,16 +54,34 @@ def _days(values: pd.Series) -> pd.Series:
     """
     This function parses FRED day strings; ``9999-12-31`` (still current) becomes NaT.
 
+    Nanosecond timestamps begin in September 1677. A few historical series
+    (``CPIUKA``, consumer prices in the United Kingdom) begin earlier; a column
+    with such a day is returned in microseconds instead.
+
     Args:
         values (pd.Series): ``YYYY-MM-DD`` text.
 
     Returns:
-        pd.Series: ``datetime64[ns]`` values.
+        pd.Series: ``datetime64[ns]`` values, or ``datetime64[us]`` when a day
+        does not fit in nanoseconds.
     """
     text = values.astype("string")
-    return pd.to_datetime(
-        text.mask(text.eq(LATEST)), format="%Y-%m-%d", errors="coerce"
+    text = text.mask(text.eq(LATEST))
+    outside = (text.lt(_NS_DAYS[0]) | text.gt(_NS_DAYS[1])).fillna(value=False)
+    outside &= text.str.fullmatch(_ISO_DAY).fillna(value=False)
+    days = pd.to_datetime(
+        text.mask(outside), format="%Y-%m-%d", errors="coerce"
     ).astype("datetime64[ns]")
+    if not outside.any():
+        return days
+    # Parsed with datetime: pandas 2 turns these days into NaT.
+    days = days.astype("datetime64[us]")
+    days[outside] = pd.Series(
+        [dt.datetime.fromisoformat(day) for day in text[outside]],
+        index=text.index[outside],
+        dtype="datetime64[us]",
+    )
+    return days
 
 
 def _stamps(values: pd.Series) -> pd.Series:
@@ -222,13 +246,43 @@ def _tidy(
         ``realtime_end``), ``value``, ``unit``.
     """
     dims = ["series_id", *(_REALTIME if realtime else ())]
-    long = frame.copy()
+    long = frame.sort_values([*dims, "date"], kind="stable", ignore_index=True)
     long["unit"] = long["series_id"].map(dict(unit_of))
-    tidy = tidy_frame(long, dims)
+    dates = long["date"]
+    # tidy_frame casts dates to nanoseconds, which days before 1677 do not fit.
+    # The rows are already in its order, so it gets one constant date and the
+    # real ones are put back.
+    tidy = tidy_frame(long.assign(date=pd.Timestamp(EARLIEST)), dims)
+    if not tidy.empty:
+        tidy["date"] = dates
     # tidy_frame makes every dimension text; the real-time days stay days.
     for col in _REALTIME if realtime else ():
         tidy[col] = pd.to_datetime(tidy[col]).astype("datetime64[ns]")
     return tidy
+
+
+def _match_stored_dates(fresh: pd.DataFrame, path: Path) -> pd.DataFrame:
+    """
+    This function gives fresh rows dates that can be merged with a CSV's older ones.
+
+    A look-back fetch of a series that begins before 1677 holds only recent
+    days, in nanoseconds; pandas then fails to read the stored early days
+    next to them. Microseconds hold both.
+
+    Args:
+        fresh (pd.DataFrame): The rows just fetched.
+        path (Path): The CSV they are merged into; it may not exist yet.
+
+    Returns:
+        pd.DataFrame: ``fresh``, with ``date`` in microseconds when the CSV
+        has a day that does not fit in nanoseconds.
+    """
+    if not path.exists() or not path.stat().st_size:
+        return fresh
+    stored = pd.read_csv(path, usecols=lambda col: col == "date", dtype=str)
+    if "date" not in stored or not stored["date"].lt(_NS_DAYS[0]).any():
+        return fresh
+    return fresh.assign(date=fresh["date"].astype("datetime64[us]"))
 
 
 def _last_date(path: Path) -> pd.Timestamp | None:

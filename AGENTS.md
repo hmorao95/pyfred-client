@@ -204,6 +204,11 @@ point says which.
   the host refused scripted connections here. The key is free.
 - `9999-12-31` ("still current") becomes NaT, since pandas cannot hold that
   date; `1776-07-04` fits.
+- A `date` or `observation_start` column with a day before 1677 is
+  `datetime64[us]`; every other date column stays `datetime64[ns]`.
+- `output_type=4` without a real-time period or vintage dates sends `EARLIEST`
+  to `LATEST`. Types 2 and 3 keep FRED's default (today), because every vintage
+  of a long series can exceed the cap of 2,000 per request.
 - Upsert keys: `series_id` + `date`; a real-time extract (any of
   `realtime_start`, `realtime_end`, `vintage_dates`, or `output_type` 2 to
   4) adds `realtime_start`. Only `value` (and `unit` in the tidy shape) is

@@ -92,7 +92,7 @@ history = fred.observations(
 )
 fred.vintage_dates("GDP", realtime_start="2024")
 as_of = fred.observations("GDP", vintage_dates=["2020-04-29", "2020-07-30"])
-first = fred.observations("GDP", start="2015", output_type=4)
+first = fred.observations("GDP", start="2015", output_type=4)  # as first published
 
 # Every series of a release at once (API v2): current values, with units
 gdp_release = fred.release_observations(53, tidy=True)
@@ -146,7 +146,16 @@ query (any of `realtime_start`, `realtime_end`, `vintage_dates`, or an
 day it was the current one (NaT while it still is). With
 `realtime_start=EARLIEST, realtime_end=LATEST` the frame holds a series' whole
 revision history, one row per date and vintage. Output types 2 and 3 come
-back with the vintage day as both ends of the period. More than 2,000
+back with the vintage day as both ends of the period.
+
+FRED's default real-time period is today. Output type 4 (first releases) needs
+the whole period to find them, so without a real-time period or `vintage_dates`
+the client asks for `EARLIEST` to `LATEST`. A period you pass is sent as it is;
+pass a shorter one if FRED refuses the whole period of a series revised very
+often.
+Types 2 and 3 are left at FRED's default, today's vintage alone: every vintage
+of a long series can exceed the number FRED allows in one request, so pass the
+period or the `vintage_dates` you want. More than 2,000
 `vintage_dates` (FRED's cap per request) are sent in several requests.
 
 To read a series as of a day, keep the rows whose period covers it:
@@ -206,13 +215,18 @@ real-time query), as the API answers: `series_id`, `date`,
 (`realtime_start`, `realtime_end`,) `value` (float64, NaN where FRED
 publishes `.`). Rows are sorted by series, date and real-time start.
 
+Dates are `datetime64[ns]`, which begins in 1677. When a series starts earlier
+(`CPIUKA`, consumer prices in the United Kingdom, starts in the thirteenth
+century), the whole `date` column is `datetime64[us]` instead. Updating a CSV of
+such a series with `update_csv` needs pandas 3.
+
 ### Tidy output
 
 `tidy=True` returns the long shape shared by these wrappers:
 
 | Column | Holds |
 |---|---|
-| `date` | the observation date (`datetime64[ns]`) |
+| `date` | the observation date (`datetime64[ns]`; `datetime64[us]` when a series starts before 1677) |
 | `series_id` | the series (and `realtime_start`, `realtime_end` for a real-time query) |
 | `value` | float |
 | `unit` | the series' unit from its metadata (one extra request per series, remembered by the client); with a transformation, its name with the unit in brackets (`Percent Change from Year Ago (Index 1982-1984=100)`) |
