@@ -24,6 +24,7 @@ from fakes import (
     FakeSession,  # For a queued fake session
     gdp_pages,  # For two pages of release 53
     load_fixture,  # For reading fixtures
+    series_meta,  # For the metadata of a made-up series
     session_client,  # For clients on a fake session
     v2_page,  # For building v2 pages
     v2_series,  # For building v2 series objects
@@ -109,6 +110,24 @@ def test_observations_realtime(client: FredClient, fake: FakeFred) -> None:
     first = client.observations("GDP", output_type=4)
     assert "realtime_start" in first.columns
     assert fake.observation_calls()[-1]["output_type"] == "4"
+
+
+def test_first_releases_cover_every_vintage(client: FredClient, fake: FakeFred) -> None:
+    """This function checks that output type 4 asks for all of history, unless told which part."""
+
+    def period(**kwargs: Any) -> tuple[str | None, str | None]:
+        """This function returns the real-time period a query sent."""
+        client.observations("GDP", **kwargs)
+        sent = fake.observation_calls()[-1]
+        return sent.get("realtime_start"), sent.get("realtime_end")
+
+    assert period(output_type=4) == (EARLIEST, LATEST)
+    assert period(output_type="4") == (EARLIEST, LATEST)
+    assert period(output_type=4, realtime_start="2013-07-01") == ("2013-07-01", None)
+    assert period(output_type=4, realtime_end="2013-07-31") == (None, "2013-07-31")
+    assert period(output_type=4, vintage_dates="2013-07-31") == (None, None)
+    for kind in (None, 1, 2, 3):
+        assert period(output_type=kind) == (None, None)
 
 
 def test_observations_vintage_dates(client: FredClient, fake: FakeFred) -> None:
@@ -907,3 +926,69 @@ def test_update_csv_refuses_another_shape(client: FredClient, tmp_path: Path) ->
     with pytest.raises(SchemaChangeError):
         client.update_csv(path, "GNPCA", tidy=True)
     assert path.read_bytes() == written
+
+
+# --------------------------------------------------------------------------- #
+# Series that begin before 1677
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def old(fake: FakeFred) -> FakeFred:
+    """This function adds a made-up series with observations from 1209 on."""
+    fake.series["OLD"] = series_meta("OLD", "Index")
+    fake.observations["OLD"] = [
+        {"realtime_start": "2026-12-23", "realtime_end": "2026-12-23"}
+        | {"date": f"{year}-01-01", "value": str(i)}
+        for i, year in enumerate((1209, 1676, 1800, 2015, 2016))
+    ]
+    return fake
+
+
+OLD_DAYS = ["1209-01-01", "1676-01-01", "1800-01-01", "2015-01-01", "2016-01-01"]
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_old_series(
+    client: FredClient, old: FakeFred, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that dates before 1677 survive in the frame, polars, CSV, Parquet and JSON, and that Excel output is written."""
+    frame = client.observations("OLD", tidy=tidy)
+    assert frame["date"].dtype == "datetime64[us]"
+    assert [d.date().isoformat() for d in frame["date"]] == OLD_DAYS
+    assert frame["value"].tolist() == [0, 1, 2, 3, 4]
+    both = client.observations(["OLD", "GNPCA"], tidy=tidy)
+    assert both["date"].notna().all()
+    assert client.observations("GNPCA", tidy=tidy)["date"].dtype == "datetime64[ns]"
+    as_polars = client.observations("OLD", tidy=tidy, as_polars=True)
+    assert [d.date().isoformat() for d in as_polars["date"]] == OLD_DAYS
+    csv = client.to_csv(tmp_path / "o.csv", "OLD", tidy=tidy)
+    assert pd.read_csv(csv)["date"].tolist() == OLD_DAYS
+    parquet = client.to_parquet(tmp_path / "o.parquet", "OLD", tidy=tidy)
+    assert pd.read_parquet(parquet)["date"].tolist() == frame["date"].tolist()
+    records = json.loads(client.to_json(tmp_path / "o.json", "OLD").read_text())
+    assert [r["date"][:10] for r in records] == OLD_DAYS
+    assert len(client.to_excel(tmp_path / "o.xlsx", "OLD").read_bytes())
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_old_series(
+    client: FredClient, old: FakeFred, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks a create, a re-run, a look-back update and a full update of an old series."""
+    path = tmp_path / "old.csv"
+    rows = old.observations["OLD"]
+    latest = rows.pop()
+    assert len(client.update_csv(path, "OLD", tidy=tidy)) == 4
+    before = path.read_bytes()
+    assert client.update_csv(path, "OLD", tidy=tidy).empty
+    assert path.read_bytes() == before
+    rows.append(latest)
+    assert client.update_csv(path, "OLD", tidy=tidy)["value"].tolist() == [4]
+    assert old.observation_calls()[-1]["observation_start"] == "2013-01-01"
+    rows[0]["value"] = "7"
+    changed = client.update_csv(path, "OLD", start="1200", tidy=tidy)
+    assert changed["value"].tolist() == [7]
+    assert old.observation_calls()[-1]["observation_start"] == "1200-01-01"
+    stored = pd.read_csv(path)
+    assert stored["date"].tolist() == OLD_DAYS
+    assert stored["value"].tolist() == [7, 1, 2, 3, 4]
+    assert client.new_observations(path, "OLD", tidy=tidy).empty

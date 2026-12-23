@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- `observations(..., output_type=4)` (first releases) without a real-time
+  period asked FRED for today only, its default, so it returned the values
+  first released today: usually none. It now asks for the whole period,
+  `EARLIEST` to `LATEST`, as does `--output-type 4` on the command line. A
+  real-time period or `vintage_dates` you pass is sent unchanged, and output
+  types 2 and 3 still cover today's vintage unless you pass one. If you kept a
+  CSV with `update_csv(..., output_type=4)` and no period, delete it and run
+  `update_csv` again.
+- A series that begins before 1677, such as `CPIUKA` (consumer prices in the
+  United Kingdom), raised `OutOfBoundsDatetime` in `observations`, as did a
+  listing or a release that includes one. Its `date` column (in a listing,
+  `observation_start`) is now `datetime64[us]`; for every other request it
+  stays `datetime64[ns]`. With pandas 2, `update_csv` can create a CSV of
+  such a series but not update it; that needs pandas 3.
+
 ### Changed
 
 - `update_csv` runs on wrapkit's shared update, `update_frame`, instead of

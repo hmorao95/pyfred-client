@@ -77,6 +77,9 @@ OUTPUT_TYPES: dict[int, str] = {
     4: "Observations, initial release only",
 }
 
+# The output type that answers first releases.
+_INITIAL_RELEASE = 4
+
 # Vintage dates per JSON request (the documented cap for output types 1-4).
 _MAX_VINTAGES = 2_000
 
@@ -352,6 +355,10 @@ def _observation_queries(
     """
     This function checks the observation options and builds their query parameters.
 
+    FRED's default real-time period is today, in which almost no value was
+    first released, so output type 4 without a period or vintage dates asks
+    for the whole period, :data:`EARLIEST` to :data:`LATEST`.
+
     Args:
         start (str | dt.date | None): First observation date or period.
         end (str | dt.date | None): Last observation date or period.
@@ -373,6 +380,10 @@ def _observation_queries(
     """
     obs_start, obs_end = _span(start, end, "Observation")
     rt_start, rt_end = _span(realtime_start, realtime_end, "Real-time")
+    kind = _output_type(output_type)
+    no_period = rt_start is None and rt_end is None and vintage_dates is None
+    if kind == _INITIAL_RELEASE and no_period:
+        rt_start, rt_end = EARLIEST, LATEST
     options = {
         "observation_start": obs_start,
         "observation_end": obs_end,
@@ -381,7 +392,7 @@ def _observation_queries(
         "aggregation_method": _choice(
             "aggregation_method", aggregation_method, AGGREGATIONS
         ),
-        "output_type": _output_type(output_type),
+        "output_type": kind,
         "realtime_start": rt_start,
         "realtime_end": rt_end,
     }

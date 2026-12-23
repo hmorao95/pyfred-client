@@ -21,3 +21,24 @@ def test_observation_rows_with_leading_digit() -> None:
             "value": "1.5",
         }
     ]
+
+
+def test_listing_with_a_day_before_1677() -> None:
+    """This function checks that an early first day changes only its own column to microseconds."""
+    frame = frames._listing(
+        [
+            {
+                "id": series_id,
+                "realtime_start": "2026-12-23",
+                "realtime_end": "9999-12-31",
+                "observation_start": first,
+                "observation_end": "2016-01-01",
+            }
+            for series_id, first in (("OLD", "1209-01-01"), ("GDP", "1947-01-01"))
+        ],
+        "series_id",
+    )
+    assert [d.year for d in frame["observation_start"]] == [1209, 1947]
+    assert frame["observation_start"].dtype == "datetime64[us]"
+    assert frame["observation_end"].dtype == "datetime64[ns]"
+    assert frame["realtime_end"].isna().all()

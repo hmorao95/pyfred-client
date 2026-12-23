@@ -79,6 +79,7 @@ from pyfred.frames import (
     _days,  # For parsing day columns
     _last_date,  # For the last stored date of a CSV
     _listing,  # For typed listing frames
+    _match_stored_dates,  # For merging with a CSV's dates before 1677
     _observation_frame,  # For stacking observation rows into a frame
     _observation_rows,  # For turning observations into long rows
     _tidy,  # For the shared tidy shape
@@ -924,6 +925,9 @@ class FredClient(BaseClient):
         types 2 and 3 come back one row per date and vintage, with the vintage
         day as both ends of the period.
 
+        ``date`` is ``datetime64[ns]``, or ``datetime64[us]`` when a series
+        begins before 1677 (``CPIUKA``), which nanoseconds cannot hold.
+
         With ``tidy=True`` the result is the long shape shared with the other
         wrappers: ``date``, ``series_id`` (and the real-time columns),
         ``value`` and ``unit`` (from the series metadata, with the
@@ -958,6 +962,9 @@ class FredClient(BaseClient):
             output_type (int | None): A key of :data:`OUTPUT_TYPES`: 1 by
                 real-time period (default), 2 by vintage date, 3 new and
                 revised observations by vintage date, 4 initial release only.
+                Type 4 covers every release unless a real-time period or
+                vintage dates are given; types 2 and 3 then cover only the
+                vintage of today, FRED's default.
             tidy (bool): Return the tidy long shape.
             as_polars (bool): Return a polars DataFrame (needs the ``polars``
                 extra).
@@ -1402,7 +1409,7 @@ class FredClient(BaseClient):
             and (last := _last_date(path)) is not None
         ):
             options["start"] = (last - pd.Timedelta(days=lookback_days)).date()
-        fresh = self._fetch(series_ids, options)
+        fresh = _match_stored_dates(self._fetch(series_ids, options), path)
         result = update_frame(
             path, fresh, keys, value_cols=values, number_cols=["value"], date_cols=dates
         )
