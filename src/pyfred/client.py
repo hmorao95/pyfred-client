@@ -79,7 +79,6 @@ from pyfred.frames import (
     _days,  # For parsing day columns
     _last_date,  # For the last stored date of a CSV
     _listing,  # For typed listing frames
-    _match_stored_dates,  # For merging with a CSV's dates before 1677
     _observation_frame,  # For stacking observation rows into a frame
     _observation_rows,  # For turning observations into long rows
     _tidy,  # For the shared tidy shape
@@ -1409,7 +1408,7 @@ class FredClient(BaseClient):
             and (last := _last_date(path)) is not None
         ):
             options["start"] = (last - pd.Timedelta(days=lookback_days)).date()
-        fresh = _match_stored_dates(self._fetch(series_ids, options), path)
+        fresh = self._fetch(series_ids, options)
         result = update_frame(
             path, fresh, keys, value_cols=values, number_cols=["value"], date_cols=dates
         )

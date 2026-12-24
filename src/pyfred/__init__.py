@@ -46,7 +46,7 @@ from pyfred.queries import (
     UNITS,  # For re-exporting the units transformations
 )
 
-__version__ = "0.4.1"
+__version__ = "0.5.0"
 
 __all__ = [
     "AGGREGATIONS",

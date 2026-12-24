@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Fixed
 
 - `observations(..., output_type=4)` (first releases) without a real-time
@@ -21,8 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   United Kingdom), raised `OutOfBoundsDatetime` in `observations`, as did a
   listing or a release that includes one. Its `date` column (in a listing,
   `observation_start`) is now `datetime64[us]`; for every other request it
-  stays `datetime64[ns]`. With pandas 2, `update_csv` can create a CSV of
-  such a series but not update it; that needs pandas 3.
+  stays `datetime64[ns]`.
 
 ### Changed
 
@@ -35,7 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   - a stored file with other columns (the tidy shape against the default
     one, for example) raises `wrapkit.incremental.SchemaChangeError` instead
     of being merged into a mixed file.
-- Require wrapkit 0.11 (`wrapkit>=0.11,<0.12`). Nothing changes for users of this package: 0.11 adds a shared update engine (`wrapkit.incremental.update_frame`) that a later release may use.
+- Require wrapkit 0.11.8 (`wrapkit>=0.11.8,<0.12`), which updates a CSV with
+  dates before 1677 with pandas 2 too. Since 0.11.7 it also keeps rows whose
+  text codes differ only in trailing zeros (`12` and `12.0`).
 - Require wrapkit 0.10 (`wrapkit>=0.10,<0.11`). Every answer the client receives is now recorded with its time and hashes, the client can record and replay snapshots, and files written through `wrapkit.io.write_frame` are now the same bytes on every run and OS (CSV with `\n` line endings).
 - The test fixtures are now synthetic: every value, title, name, note and
   count from FRED's documentation examples was replaced with made-up ones.
@@ -326,7 +329,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Network-mocked test suite with fixtures modelled on the documented
   examples, one opt-in live test (needs a key), Sphinx docs.
 
-[Unreleased]: https://github.com/hmorao95/pyfred-client/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/hmorao95/pyfred-client/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/hmorao95/pyfred-client/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/hmorao95/pyfred-client/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/hmorao95/pyfred-client/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/hmorao95/pyfred-client/compare/v0.2.0...v0.3.0

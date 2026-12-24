@@ -15,6 +15,7 @@ import pandas as pd  # For the frames built here
 
 # Shared plumbing of the wrappers (logging, retries, frames, CLI).
 from wrapkit.frames import tidy_frame  # For the shared tidy shape
+from wrapkit.incremental import last_date  # For the last stored date of each series
 
 from pyfred.queries import (
     _ISO_DAY,  # For telling a plain ISO day
@@ -261,30 +262,6 @@ def _tidy(
     return tidy
 
 
-def _match_stored_dates(fresh: pd.DataFrame, path: Path) -> pd.DataFrame:
-    """
-    This function gives fresh rows dates that can be merged with a CSV's older ones.
-
-    A look-back fetch of a series that begins before 1677 holds only recent
-    days, in nanoseconds; pandas then fails to read the stored early days
-    next to them. Microseconds hold both.
-
-    Args:
-        fresh (pd.DataFrame): The rows just fetched.
-        path (Path): The CSV they are merged into; it may not exist yet.
-
-    Returns:
-        pd.DataFrame: ``fresh``, with ``date`` in microseconds when the CSV
-        has a day that does not fit in nanoseconds.
-    """
-    if not path.exists() or not path.stat().st_size:
-        return fresh
-    stored = pd.read_csv(path, usecols=lambda col: col == "date", dtype=str)
-    if "date" not in stored or not stored["date"].lt(_NS_DAYS[0]).any():
-        return fresh
-    return fresh.assign(date=fresh["date"].astype("datetime64[us]"))
-
-
 def _last_date(path: Path) -> pd.Timestamp | None:
     """
     This function returns the last stored date of the series that lags most in a CSV.
@@ -305,8 +282,4 @@ def _last_date(path: Path) -> pd.Timestamp | None:
     if not {"series_id", "date"} <= set(header):
         msg = f"{path} has no 'series_id' and 'date' columns; is it a FRED extract?"
         raise ValueError(msg)
-    stored = pd.read_csv(path, usecols=["series_id", "date"], dtype=str).dropna()
-    if stored.empty:
-        return None
-    dates = pd.to_datetime(stored["date"], format="ISO8601")
-    return dates.groupby(stored["series_id"]).max().min()
+    return last_date(path, by=["series_id"])
