@@ -38,6 +38,16 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   now names both sets of columns and says to use the options the file was made
   with, or another file.
 
+### Documentation
+
+- The help text of `update-csv --start` said that every later run uses the
+  look-back. A real-time query has none: from the second run on it re-fetches
+  every observation, those before `--start` included. The help text and the
+  README now say so, and that `update_csv` in Python keeps to a `start` passed on
+  every run.
+- The second `update-csv` example of the README updates the same file as the
+  first and lacked its `--tidy`, so it stopped with an error.
+
 ## [0.5.0] - 2026-12-24
 
 ### Fixed

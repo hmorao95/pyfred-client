@@ -464,10 +464,15 @@ class _Cli:
                 the CSV does not hold yet is fetched from its first date.
             start (str | None): First observation date on the initial run
                 (while the CSV is missing, empty or holds no rows). Later
-                runs re-fetch from the look-back instead, so the same command
-                can be scheduled; to re-fetch from an earlier date, pass
-                ``start`` to :meth:`FredClient.update_csv`.
-            lookback_days (int): Days re-fetched before the last stored date.
+                runs ignore it, so the same command can be scheduled: a plain
+                query re-fetches from the look-back, but a real-time query
+                has none and re-fetches every observation, those before
+                ``start`` included. :meth:`FredClient.update_csv` keeps to a
+                ``start`` passed on every run, and re-fetches from an
+                earlier one passed once.
+            lookback_days (int): Days re-fetched before the last stored date
+                (or before today, when every series runs into the future);
+                not used by a real-time query.
             units (str | None): Transformation (``pch``, ``pc1``, ...).
             frequency (str | None): Aggregate to this frequency.
             aggregation_method (str | None): ``avg``, ``sum`` or ``eop``.

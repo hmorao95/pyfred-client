@@ -374,7 +374,7 @@ On the command line, two flags work with any command (before or after it):
 uv run pyfred-client observations GDP --start 2024 --log-level info
 
 # Also append a full DEBUG log with timestamps (bare names go to outputs/)
-uv run pyfred-client update-csv rates.csv DGS10 --log-file fred.log
+uv run pyfred-client update-csv rates.csv DGS10,DGS2 --tidy --log-file fred.log
 ```
 
 `--log-level` takes `debug`, `info`, `warning` (the default, which keeps the
