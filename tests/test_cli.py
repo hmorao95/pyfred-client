@@ -166,6 +166,22 @@ def test_cli_update_csv_added_series(cli: Any, fake: FakeFred) -> None:
     assert fake.observation_calls()[-1]["observation_start"] == "1930-01-01"
 
 
+def test_cli_excel_days_before_1900(
+    cli: Any, fake: FakeFred, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """This function checks that --out writes a column with days before 1900 as text, and says so."""
+    fake.series["GDP"]["seriess"][0]["observation_start"] = "1899-12-31"
+    fire.Fire(cli, command=["series", "GNPCA,GDP", "--out", "meta.xlsx"])
+    listing = pd.read_excel(tmp_path / "outputs" / "meta.xlsx")
+    assert list(listing["observation_start"]) == ["1929-01-01", "1899-12-31"]
+    assert listing["observation_end"].dtype.kind == "M"
+    assert "observation_start" in caplog.text
+    fake.series["GDP"]["seriess"][0]["observation_start"] = "1900-01-01"
+    fire.Fire(cli, command=["series", "GDP", "--out", "meta.xlsx"])
+    listing = pd.read_excel(tmp_path / "outputs" / "meta.xlsx")
+    assert list(listing["observation_start"]) == [pd.Timestamp("1900-01-01")]
+
+
 def test_main_turns_errors_into_exit_code(
     cli: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

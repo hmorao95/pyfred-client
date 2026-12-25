@@ -997,7 +997,7 @@ OLD_DAYS = ["1209-01-01", "1676-01-01", "1800-01-01", "2015-01-01", "2016-01-01"
 def test_old_series(
     client: FredClient, old: FakeFred, tmp_path: Path, *, tidy: bool
 ) -> None:
-    """This function checks that dates before 1677 survive in the frame, polars, CSV, Parquet and JSON, and that Excel output is written."""
+    """This function checks that dates before 1677 survive in the frame, polars, CSV, Parquet, JSON and Excel."""
     frame = client.observations("OLD", tidy=tidy)
     assert frame["date"].dtype == "datetime64[us]"
     assert [d.date().isoformat() for d in frame["date"]] == OLD_DAYS
@@ -1013,7 +1013,11 @@ def test_old_series(
     assert pd.read_parquet(parquet)["date"].tolist() == frame["date"].tolist()
     records = json.loads(client.to_json(tmp_path / "o.json", "OLD").read_text())
     assert [r["date"][:10] for r in records] == OLD_DAYS
-    assert len(client.to_excel(tmp_path / "o.xlsx", "OLD").read_bytes())
+    # Excel has no dates before 1900: the whole column is text.
+    xlsx = client.to_excel(tmp_path / "o.xlsx", "OLD", tidy=tidy)
+    assert pd.read_excel(xlsx)["date"].tolist() == OLD_DAYS
+    xlsx = client.to_excel(tmp_path / "g.xlsx", "GNPCA", tidy=tidy)
+    assert pd.read_excel(xlsx)["date"].iloc[0] == pd.Timestamp("1929-01-01")
 
 
 @pytest.mark.parametrize("tidy", [False, True])

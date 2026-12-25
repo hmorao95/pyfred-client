@@ -73,7 +73,10 @@ from wrapkit.incremental import (
     select_new,  # For picking new and revised rows
     update_frame,  # For updating a stored CSV extract
 )
-from wrapkit.io import write_frame  # For writing a frame in the chosen format
+from wrapkit.io import (
+    frame_format,  # For telling Excel output by the file suffix
+    write_frame,  # For writing a frame in the chosen format
+)
 from wrapkit.log import package_logger  # For the package logger
 
 from pyfred.frames import (
@@ -198,6 +201,9 @@ _V2_PAGE = 500_000
 # Times a v2 read of a release starts over when one of its series is updated
 # while it is read (FRED's advice: reprocess the whole release).
 _V2_RESTARTS = 2
+
+# The first day Excel can show as a date.
+_EXCEL_FIRST = pd.Timestamp("1900-01-01")
 
 # The package logger. As a library it only emits records; the NullHandler keeps
 # them silent until an application (or the CLI) attaches a handler.
@@ -1228,7 +1234,7 @@ class FredClient(BaseClient):
             Path: The path written.
         """
         frame = self._fetch(series_ids, kwargs)
-        written = write_frame(frame, path, fmt)
+        written = _write_frame(frame, path, fmt)
         _log.info("Wrote %d rows to %s", len(frame), written)
         return written
 
@@ -1253,6 +1259,10 @@ class FredClient(BaseClient):
     ) -> Path:
         """
         This method fetches with :meth:`observations` and writes an Excel workbook (sheet ``data``).
+
+        Excel has no dates before 1900: when a series begins earlier, the
+        ``date`` column is written as ``YYYY-MM-DD`` text, with a warning in
+        the log.
 
         Args:
             path (str | Path): Destination ``.xlsx`` path.
@@ -1489,6 +1499,38 @@ class FredClient(BaseClient):
                 result.rows,
             )
         return result.changes
+
+
+def _write_frame(
+    frame: pd.DataFrame, path: str | Path, fmt: FrameFormat | None = None
+) -> Path:
+    """
+    This function writes a frame; for Excel, a column with days before 1900 becomes text.
+
+    Excel has no dates before 1900. Such a day would be stored as a negative
+    number, which Excel shows as ``#####``.
+
+    Args:
+        frame (pd.DataFrame): The data.
+        path (str | Path): Destination.
+        fmt (FrameFormat | None): Output format; by the file suffix when
+            ``None``.
+
+    Returns:
+        Path: The path written.
+    """
+    if (fmt or frame_format(path)) == "excel":
+        days = frame.select_dtypes("datetime")
+        early = [str(c) for c in days if days[c].lt(_EXCEL_FIRST).any()]
+        if early:
+            text = {c: days[c].dt.strftime("%Y-%m-%d") for c in early}
+            frame = frame.assign(**text)
+            _log.warning(
+                "Excel has no dates before 1900: wrote %s to %s as YYYY-MM-DD text",
+                ", ".join(early),
+                path,
+            )
+    return write_frame(frame, path, fmt)
 
 
 def _error_text(resp: requests.Response) -> str:

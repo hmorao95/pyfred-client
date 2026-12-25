@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   and a later run cannot tell such a gap from a short series. **If you added a
   series to a file**, run `update_csv` once with an early `start` for it, or
   delete the file and run the command again.
+- Excel output stored days before 1900 as negative numbers, which Excel shows as
+  `#####`: pandas and openpyxl write them so, and Excel has no such dates. A
+  date column that holds one is now written as `YYYY-MM-DD` text, with a warning
+  in the log. This applies to `to_excel` and to `--out` with an `.xlsx` name.
+  Write such workbooks again if you open them in Excel; the values were right.
 - `update_csv` on a file with other columns (the tidy shape against the default
   one) advised `allow_schema_change=True`, an option it does not have. The error
   now names both sets of columns and says to use the options the file was made

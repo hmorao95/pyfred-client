@@ -219,6 +219,10 @@ Dates are `datetime64[ns]`, which begins in 1677. When a series starts earlier
 (`CPIUKA`, consumer prices in the United Kingdom, starts in the thirteenth
 century), the whole `date` column is `datetime64[us]` instead.
 
+Excel has no dates before 1900 and shows them as `#####`. In an `.xlsx` file, a
+date column that holds such a day is therefore written as `YYYY-MM-DD` text, all
+of it, with a warning in the log. The other formats keep the dates.
+
 ### Tidy output
 
 `tidy=True` returns the long shape shared by these wrappers:

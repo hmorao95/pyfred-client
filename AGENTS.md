@@ -219,6 +219,8 @@ point says which.
   when that date is a projection's); a series the file does not hold is
   fetched from the file's first date. Real-time extracts are re-fetched
   whole, since a new vintage can revise any date.
+- Excel output writes a date column with a day before 1900 as ISO text
+  (`_write_frame`): pandas with openpyxl stores such days as negative numbers.
 
 Keep live exploration small and polite: a few requests, one at a time.
 
