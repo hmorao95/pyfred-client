@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   date column that holds one is now written as `YYYY-MM-DD` text, with a warning
   in the log. This applies to `to_excel` and to `--out` with an `.xlsx` name.
   Write such workbooks again if you open them in Excel; the values were right.
+- `vintage_dates` and `vintage-dates` given several series answered for the first
+  one and dropped the others without a message. They now raise `ValueError`.
 - `update_csv` on a file with other columns (the tidy shape against the default
   one) advised `allow_schema_change=True`, an option it does not have. The error
   now names both sets of columns and says to use the options the file was made

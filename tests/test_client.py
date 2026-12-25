@@ -310,6 +310,16 @@ def test_vintage_dates(client: FredClient, fake: FakeFred) -> None:
     assert fake.calls[-1][1]["limit"] == "10000"
 
 
+@pytest.mark.parametrize("ids", ["GDP,UNRATE", "gdp;unrate", ["GDP", "UNRATE"]])
+def test_vintage_dates_of_one_series_only(
+    client: FredClient, fake: FakeFred, ids: Any
+) -> None:
+    """This function checks that a second series is refused, not dropped."""
+    with pytest.raises(ValueError, match="one series, got 2: GDP, UNRATE"):
+        client.vintage_dates(ids)
+    assert not fake.calls
+
+
 def test_categories_releases_tags(client: FredClient, fake: FakeFred) -> None:
     """This function checks that categories, releases and tags are listed and typed."""
     assert client.category(125).to_dict("records") == [

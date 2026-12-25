@@ -653,7 +653,7 @@ class FredClient(BaseClient):
         :meth:`observations` to read the series as it stood that day.
 
         Args:
-            series_id (str): The series.
+            series_id (str): The series, one per call.
             realtime_start (str | dt.date | None): First vintage to list (all
                 of them by default).
             realtime_end (str | dt.date | None): Last vintage to list.
@@ -661,8 +661,17 @@ class FredClient(BaseClient):
         Returns:
             pd.DataFrame: Columns ``series_id`` and ``vintage_date``, oldest
             first.
+
+        Raises:
+            ValueError: If more than one series is given.
         """
-        sid = _ids(series_id)[0]
+        sid, *others = _ids(series_id)
+        if others:
+            msg = (
+                f"vintage_dates takes one series, got {len(others) + 1}: "
+                f"{', '.join([sid, *others])}. Call it once per series."
+            )
+            raise ValueError(msg)
         start, end = _span(realtime_start, realtime_end, "Real-time")
         params = [("series_id", sid)]
         params += _realtime_params(start, end)

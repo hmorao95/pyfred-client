@@ -196,7 +196,7 @@ the key never appears in the URL.
 |---|---|
 | `series(ids)` | one row per series: `series_id`, `title`, `frequency`, `units`, `seasonal_adjustment` (each with a `_short` twin), `observation_start`, `observation_end`, `last_updated` (UTC), `popularity`, `notes` |
 | `search(text, ...)` | the same, plus `group_popularity`; 1,000 results by default (`max_results=None` for all) |
-| `vintage_dates(id)` | `series_id`, `vintage_date` |
+| `vintage_dates(id)` | `series_id`, `vintage_date`; one series per call |
 | `category(id)`, `categories(parent_id)` | `category_id`, `name`, `parent_id` (`0` is the root) |
 | `category_series(id, ...)`, `release_series(id, ...)` | series, as `series` |
 | `releases()`, `release(id)` | `release_id`, `name`, `press_release`, `link`, ... |
