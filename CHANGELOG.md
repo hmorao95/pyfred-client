@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- `update_csv` and `update-csv` left old values in a file whose series all run
+  into the future: potential output (`GDPPOT`, `NGDPPOT`), the natural rate of
+  unemployment (`NROU`), the Federal Reserve's projections (`FEDTARMD` and its
+  sister series). The look-back was counted from the last projected date, so a
+  later run of `GDPPOT` asked only for 2034 on, and one of `FEDTARMD` missed the
+  current or the next year. It is now counted from today when the last stored
+  date lies in the future. A file that also holds an ordinary series, such as
+  `GDP`, was not affected. Every release since 0.1.0 has the fault. **Fetch such
+  a file again**: run `update_csv` once with an early `start`
+  (`update_csv(path, ids, start="1900")`), or delete the file and run the
+  command again.
+- A series added to an existing file got only the two years of the look-back,
+  without a message, and later runs never filled the gap. It is now fetched from
+  the first date stored in the file. Every release since 0.1.0 has the fault,
+  and a later run cannot tell such a gap from a short series. **If you added a
+  series to a file**, run `update_csv` once with an early `start` for it, or
+  delete the file and run the command again.
+- `update_csv` on a file with other columns (the tidy shape against the default
+  one) advised `allow_schema_change=True`, an option it does not have. The error
+  now names both sets of columns and says to use the options the file was made
+  with, or another file.
+
 ## [0.5.0] - 2026-12-24
 
 ### Fixed

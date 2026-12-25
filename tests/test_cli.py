@@ -156,6 +156,16 @@ def test_cli_update_csv_start_on_empty_file(
     assert fake.observation_calls()[-1]["observation_start"] == "1930-01-01"
 
 
+def test_cli_update_csv_added_series(cli: Any, fake: FakeFred) -> None:
+    """This function checks that a series added to a scheduled command is fetched from the file's first date."""
+    options = ["--start", "1930", "--lookback-days", "365"]
+    fire.Fire(cli, command=["update-csv", "gnp.csv", "GNPCA", *options])
+    status = fire.Fire(cli, command=["update-csv", "gnp.csv", "GNPCA,GDP", *options])
+    assert status.startswith("Wrote 4 new/revised rows")
+    assert fake.observation_calls()[-1]["series_id"] == "GDP"
+    assert fake.observation_calls()[-1]["observation_start"] == "1930-01-01"
+
+
 def test_main_turns_errors_into_exit_code(
     cli: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

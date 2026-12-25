@@ -460,7 +460,8 @@ class _Cli:
 
         Args:
             path (str): CSV to create or update; a bare name goes to ``outputs/``.
-            series_ids (str): Series ids, separated by ``,`` or ``;``.
+            series_ids (str): Series ids, separated by ``,`` or ``;``. One
+                the CSV does not hold yet is fetched from its first date.
             start (str | None): First observation date on the initial run
                 (while the CSV is missing, empty or holds no rows). Later
                 runs re-fetch from the look-back instead, so the same command

@@ -2,7 +2,7 @@
 This module builds the frames the client returns from FRED's answers.
 
 Typed listings, observation frames (one row per date and real-time period),
-the tidy shape and the last date of a stored extract. No HTTP requests.
+the tidy shape and the series and dates of a stored extract. No HTTP requests.
 """
 
 from __future__ import annotations  # For postponed evaluation of annotations
@@ -283,3 +283,45 @@ def _last_date(path: Path) -> pd.Timestamp | None:
         msg = f"{path} has no 'series_id' and 'date' columns; is it a FRED extract?"
         raise ValueError(msg)
     return last_date(path, by=["series_id"])
+
+
+def _join(parts: Sequence[pd.DataFrame], keys: Sequence[str]) -> pd.DataFrame:
+    """
+    This function joins observation frames of different series, sorted by the key.
+
+    Args:
+        parts (Sequence[pd.DataFrame]): Frames with the same columns; ``date``
+            may differ in unit (see :func:`_days`).
+        keys (Sequence[str]): The columns to sort by.
+
+    Returns:
+        pd.DataFrame: All the rows.
+    """
+    if any(part["date"].dtype == "datetime64[us]" for part in parts):
+        # pandas would join mixed units in nanoseconds, which days before 1677
+        # do not fit.
+        parts = [part.astype({"date": "datetime64[us]"}) for part in parts]
+    joined = pd.concat(parts, ignore_index=True)
+    return joined.sort_values(list(keys), kind="stable", ignore_index=True)
+
+
+def _held(path: Path) -> tuple[set[str], str]:
+    """
+    This function returns the series a CSV holds and its first date.
+
+    Args:
+        path (Path): A CSV with at least one observation (see :func:`_last_date`).
+
+    Returns:
+        tuple[set[str], str]: The series ids and the first ``YYYY-MM-DD`` day.
+    """
+    stored = pd.read_csv(
+        path,
+        dtype=str,
+        keep_default_na=False,
+        na_values=[""],
+        usecols=["series_id", "date"],
+    )
+    # Compared as text: ISO days sort by date, and days before 1677 fit.
+    first = str(stored["date"].dropna().min())[:10]
+    return set(stored["series_id"].dropna()), first

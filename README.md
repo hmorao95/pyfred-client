@@ -241,14 +241,26 @@ With the extra installed (`pyfred-client[polars]`), `as_polars=True` on
 tidy. The first run writes the full extract (from `start`, if given). Later
 runs re-fetch from `lookback_days` (730 by default: FRED's sources revise
 recent history) before the last stored date of the series that lags most,
-upsert, and leave the file untouched when nothing changed. A real-time query
-is re-fetched whole. It returns only the new or revised rows. The update is
-wrapkit's `update_frame`, so the file is sorted by the key and has the same
-bytes on every run. Use the same series and options on every run: a stored
-file with other columns (the tidy shape against the default one) raises
-`wrapkit.incremental.SchemaChangeError` instead of mixing rows. A
-comprehensive revision older than the window needs a run with an early
-`start`.
+upsert, and leave the file untouched when nothing changed. It returns only the
+new or revised rows. The update is wrapkit's `update_frame`, so the file is
+sorted by the key and has the same bytes on every run. Use the same options on
+every run: a stored file with other columns (the tidy shape against the default
+one) raises `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
+
+- **Projections.** Some series run into the future: potential output (`GDPPOT`),
+  the natural rate of unemployment (`NROU`), the Federal Reserve's projections
+  (`FEDTARMD`). When every series in the file does, the look-back is counted from
+  today.
+- **Older revisions.** A revision older than the window needs one run with an
+  early `start`. The Congressional Budget Office, for one, can revise the whole
+  path of `GDPPOT` and `NROU`, past years included.
+- **A series added later.** A series the file does not hold yet is fetched from
+  the first date stored in the file, not from its own first observation. Pass an
+  earlier `start` once for more.
+- **Real-time queries.** They have no look-back: each run re-fetches every
+  observation, or those from `start` if you pass it on every run. The command
+  line uses `--start` on the first run only, so its second run adds the
+  observations before it.
 
 The upsert key is `series_id` and `date`; a real-time extract adds
 `realtime_start`, so each vintage of a value is its own row and a new vintage
