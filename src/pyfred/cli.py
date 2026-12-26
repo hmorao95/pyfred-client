@@ -32,12 +32,12 @@ from wrapkit.cli import (
     run,  # For the shared Fire runner
     set_parse_fns,  # For keeping text arguments as text
 )
-from wrapkit.io import write_frame  # For writing a frame by its file suffix
 from wrapkit.log import configure_logging  # For the CLI's logging set-up
 
 from pyfred.client import (
     FredClient,  # For the client the commands call
     _log,  # For the package logger the CLI configures
+    _write_frame,  # For writing a frame by its file suffix
 )
 from pyfred.frames import _last_date  # For telling whether a CSV already has rows
 
@@ -130,7 +130,7 @@ class _Cli:
             file written.
         """
         if out:
-            written = write_frame(frame, resolve_out(out))
+            written = _write_frame(frame, resolve_out(out))
             _log.info("Wrote %d rows to %s", len(frame), written)
             return f"Wrote {len(frame):,} rows -> {written}"
         shown = frame.drop(columns=[c for c in _LONG_TEXT if c in frame.columns])
@@ -460,13 +460,20 @@ class _Cli:
 
         Args:
             path (str): CSV to create or update; a bare name goes to ``outputs/``.
-            series_ids (str): Series ids, separated by ``,`` or ``;``.
+            series_ids (str): Series ids, separated by ``,`` or ``;``. One
+                the CSV does not hold yet is fetched from its first date.
             start (str | None): First observation date on the initial run
                 (while the CSV is missing, empty or holds no rows). Later
-                runs re-fetch from the look-back instead, so the same command
-                can be scheduled; to re-fetch from an earlier date, pass
-                ``start`` to :meth:`FredClient.update_csv`.
-            lookback_days (int): Days re-fetched before the last stored date.
+                runs ignore it, so the same command can be scheduled: a plain
+                query re-fetches from the look-back, which can begin before a
+                recent ``start``, but a real-time query has none and
+                re-fetches every observation, those before ``start``
+                included. :meth:`FredClient.update_csv` keeps to a
+                ``start`` passed on every run, and re-fetches from an
+                earlier one passed once.
+            lookback_days (int): Days re-fetched before the last stored date
+                (or before today, when every series runs into the future);
+                not used by a real-time query.
             units (str | None): Transformation (``pch``, ``pc1``, ...).
             frequency (str | None): Aggregate to this frequency.
             aggregation_method (str | None): ``avg``, ``sum`` or ``eop``.

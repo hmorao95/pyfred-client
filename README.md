@@ -196,7 +196,7 @@ the key never appears in the URL.
 |---|---|
 | `series(ids)` | one row per series: `series_id`, `title`, `frequency`, `units`, `seasonal_adjustment` (each with a `_short` twin), `observation_start`, `observation_end`, `last_updated` (UTC), `popularity`, `notes` |
 | `search(text, ...)` | the same, plus `group_popularity`; 1,000 results by default (`max_results=None` for all) |
-| `vintage_dates(id)` | `series_id`, `vintage_date` |
+| `vintage_dates(id)` | `series_id`, `vintage_date`; one series per call |
 | `category(id)`, `categories(parent_id)` | `category_id`, `name`, `parent_id` (`0` is the root) |
 | `category_series(id, ...)`, `release_series(id, ...)` | series, as `series` |
 | `releases()`, `release(id)` | `release_id`, `name`, `press_release`, `link`, ... |
@@ -218,6 +218,11 @@ publishes `.`). Rows are sorted by series, date and real-time start.
 Dates are `datetime64[ns]`, which begins in 1677. When a series starts earlier
 (`CPIUKA`, consumer prices in the United Kingdom, starts in the thirteenth
 century), the whole `date` column is `datetime64[us]` instead.
+
+Excel has no dates before 1900 and shows them as `#####`. In an `.xlsx` file, a
+date column that holds such a day is therefore written as `YYYY-MM-DD` text, all
+of it so that it stays one type, with a warning in the log. `pandas.read_excel`
+returns text for it. The other formats keep the dates.
 
 ### Tidy output
 
@@ -241,14 +246,27 @@ With the extra installed (`pyfred-client[polars]`), `as_polars=True` on
 tidy. The first run writes the full extract (from `start`, if given). Later
 runs re-fetch from `lookback_days` (730 by default: FRED's sources revise
 recent history) before the last stored date of the series that lags most,
-upsert, and leave the file untouched when nothing changed. A real-time query
-is re-fetched whole. It returns only the new or revised rows. The update is
-wrapkit's `update_frame`, so the file is sorted by the key and has the same
-bytes on every run. Use the same series and options on every run: a stored
-file with other columns (the tidy shape against the default one) raises
-`wrapkit.incremental.SchemaChangeError` instead of mixing rows. A
-comprehensive revision older than the window needs a run with an early
-`start`.
+upsert, and leave the file untouched when nothing changed. It returns only the
+new or revised rows. The update is wrapkit's `update_frame`, so the file is
+sorted by the key and has the same bytes on every run. Use the same options on
+every run: a stored file with other columns (the tidy shape against the default
+one) raises `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
+
+- **Projections.** Some series run into the future: potential output (`GDPPOT`),
+  the natural rate of unemployment (`NROU`), the Federal Reserve's projections
+  (`FEDTARMD`). When every series in the file does, the look-back is counted from
+  today.
+- **Older revisions.** A revision older than the window needs one run with an
+  early `start`. The Congressional Budget Office, for one, can revise the whole
+  path of `GDPPOT` and `NROU`, past years included.
+- **A series added later.** A series the file does not hold yet is fetched from
+  the first date stored in the file, not from its own first observation. A
+  monthly series added to a daily file that begins on 2 January therefore begins
+  in February. Pass an earlier `start` once for more.
+- **Real-time queries.** They have no look-back: each run re-fetches every
+  observation, or those from `start` if you pass it on every run. The command
+  line uses `--start` on the first run only, so its second run adds the
+  observations before it.
 
 The upsert key is `series_id` and `date`; a real-time extract adds
 `realtime_start`, so each vintage of a value is its own row and a new vintage
@@ -358,7 +376,7 @@ On the command line, two flags work with any command (before or after it):
 uv run pyfred-client observations GDP --start 2024 --log-level info
 
 # Also append a full DEBUG log with timestamps (bare names go to outputs/)
-uv run pyfred-client update-csv rates.csv DGS10 --log-file fred.log
+uv run pyfred-client update-csv rates.csv DGS10,DGS2 --tidy --log-file fred.log
 ```
 
 `--log-level` takes `debug`, `info`, `warning` (the default, which keeps the

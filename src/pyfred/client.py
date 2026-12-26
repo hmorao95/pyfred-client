@@ -68,15 +68,21 @@ from wrapkit.http import (
     RetryPolicy,  # For the retry policy base
 )
 from wrapkit.incremental import (
+    SchemaChangeError,  # For explaining a stored file with other columns
     read_existing,  # For reading a stored extract
     select_new,  # For picking new and revised rows
     update_frame,  # For updating a stored CSV extract
 )
-from wrapkit.io import write_frame  # For writing a frame in the chosen format
+from wrapkit.io import (
+    frame_format,  # For telling Excel output by the file suffix
+    write_frame,  # For writing a frame in the chosen format
+)
 from wrapkit.log import package_logger  # For the package logger
 
 from pyfred.frames import (
     _days,  # For parsing day columns
+    _held,  # For the series and the first date a CSV holds
+    _join,  # For joining the look-back with the series added to a CSV
     _last_date,  # For the last stored date of a CSV
     _listing,  # For typed listing frames
     _observation_frame,  # For stacking observation rows into a frame
@@ -195,6 +201,9 @@ _V2_PAGE = 500_000
 # Times a v2 read of a release starts over when one of its series is updated
 # while it is read (FRED's advice: reprocess the whole release).
 _V2_RESTARTS = 2
+
+# The first day Excel can show as a date.
+_EXCEL_FIRST = pd.Timestamp("1900-01-01")
 
 # The package logger. As a library it only emits records; the NullHandler keeps
 # them silent until an application (or the CLI) attaches a handler.
@@ -644,7 +653,7 @@ class FredClient(BaseClient):
         :meth:`observations` to read the series as it stood that day.
 
         Args:
-            series_id (str): The series.
+            series_id (str): The series, one per call.
             realtime_start (str | dt.date | None): First vintage to list (all
                 of them by default).
             realtime_end (str | dt.date | None): Last vintage to list.
@@ -652,8 +661,17 @@ class FredClient(BaseClient):
         Returns:
             pd.DataFrame: Columns ``series_id`` and ``vintage_date``, oldest
             first.
+
+        Raises:
+            ValueError: If more than one series is given.
         """
-        sid = _ids(series_id)[0]
+        sid, *others = _ids(series_id)
+        if others:
+            msg = (
+                f"vintage_dates takes one series, got {len(others) + 1}: "
+                f"{', '.join([sid, *others])}. Call it once per series."
+            )
+            raise ValueError(msg)
         start, end = _span(realtime_start, realtime_end, "Real-time")
         params = [("series_id", sid)]
         params += _realtime_params(start, end)
@@ -1225,7 +1243,7 @@ class FredClient(BaseClient):
             Path: The path written.
         """
         frame = self._fetch(series_ids, kwargs)
-        written = write_frame(frame, path, fmt)
+        written = _write_frame(frame, path, fmt)
         _log.info("Wrote %d rows to %s", len(frame), written)
         return written
 
@@ -1250,6 +1268,10 @@ class FredClient(BaseClient):
     ) -> Path:
         """
         This method fetches with :meth:`observations` and writes an Excel workbook (sheet ``data``).
+
+        Excel has no dates before 1900: when a series begins earlier, the
+        ``date`` column is written as ``YYYY-MM-DD`` text, with a warning in
+        the log.
 
         Args:
             path (str | Path): Destination ``.xlsx`` path.
@@ -1364,6 +1386,43 @@ class FredClient(BaseClient):
         _log.info("%d new/revised observations versus the existing extract", len(new))
         return new
 
+    @staticmethod
+    def _windows(
+        path: Path, ids: list[str], lookback_days: int
+    ) -> list[tuple[list[str], str]]:
+        """
+        This method returns which series an update re-fetches from which day.
+
+        Args:
+            path (Path): The CSV to update.
+            ids (list[str]): The series asked for.
+            lookback_days (int): Days re-fetched before the last stored date.
+
+        Returns:
+            list[tuple[list[str], str]]: The series the CSV holds with the
+            start of the look-back, then the others with the first date
+            stored; empty when the CSV holds no observation.
+        """
+        last = _last_date(path)
+        if last is None:
+            return []
+        # Projections (GDPPOT, FEDTARMD) carry future dates; counted from the
+        # last of them, the look-back would leave out the years being revised.
+        last = min(last, pd.Timestamp.now().normalize())
+        start = (last - pd.Timedelta(days=lookback_days)).date().isoformat()
+        held, first = _held(path)
+        first = min(first, start)
+        added = [i for i in ids if i not in held]
+        if added:
+            _log.info(
+                "%s holds no rows of %s yet: fetching from %s",
+                path,
+                ", ".join(added),
+                first,
+            )
+        groups = (([i for i in ids if i in held], start), (added, first))
+        return [(group, day) for group, day in groups if group]
+
     def update_csv(
         self,
         path: str | Path,
@@ -1377,14 +1436,18 @@ class FredClient(BaseClient):
         On the first run the full extract is written. Later runs of a plain
         query re-fetch only from ``lookback_days`` (two years by default)
         before the last stored date of the series that lags most, since
-        FRED's sources revise recent history; a real-time query is re-fetched
-        whole. The fresh rows are then upserted on the key (series and date;
+        FRED's sources revise recent history. When every series runs into the
+        future (projections such as ``GDPPOT`` or ``FEDTARMD``), the look-back
+        is counted from today. A series the file does not hold yet is fetched
+        from the first date stored; pass ``start`` for an earlier one. A
+        real-time query is re-fetched whole, or from ``start`` if you pass it.
+        The fresh rows are then upserted on the key (series and date;
         for a real-time query also ``realtime_start``): new rows are appended
         and changed values overwrite stale ones; stored history is kept. The
         update is wrapkit's ``update_frame``: the file is sorted by the key
-        and has the same bytes on every run. Use the same series and options
-        on every run: a stored file with other columns (the tidy shape against
-        the default one, for example) raises
+        and has the same bytes on every run. Use the same options on every
+        run: a stored file with other columns (the tidy shape against the
+        default one, for example) raises
         ``wrapkit.incremental.SchemaChangeError``.
 
         Args:
@@ -1398,20 +1461,41 @@ class FredClient(BaseClient):
         Returns:
             pd.DataFrame: The rows newly added or revised; empty when the file
             was already up to date.
+
+        Raises:
+            SchemaChangeError: If the stored file has other columns.
         """
         path = Path(path)
+        ids = _ids(series_ids)
         options = dict(kwargs)
         keys, values, dates = self._keys(options)
-        if (
-            "start" not in options
-            and not _is_realtime(options)
-            and (last := _last_date(path)) is not None
-        ):
-            options["start"] = (last - pd.Timedelta(days=lookback_days)).date()
-        fresh = self._fetch(series_ids, options)
-        result = update_frame(
-            path, fresh, keys, value_cols=values, number_cols=["value"], date_cols=dates
+        windows = (
+            []
+            if "start" in options or _is_realtime(options)
+            else self._windows(path, ids, lookback_days)
         )
+        if windows:
+            parts = [self._fetch(i, {**options, "start": day}) for i, day in windows]
+            fresh = _join(parts, keys)
+        else:
+            fresh = self._fetch(ids, options)
+        try:
+            result = update_frame(
+                path,
+                fresh,
+                keys,
+                value_cols=values,
+                number_cols=["value"],
+                date_cols=dates,
+            )
+        except SchemaChangeError as exc:
+            stored = pd.read_csv(path, nrows=0).columns
+            msg = (
+                f"{path} has the columns {', '.join(stored)}, but this request "
+                f"gives {', '.join(fresh.columns)}. Use the tidy and real-time "
+                "options the file was made with, or another file."
+            )
+            raise SchemaChangeError(msg) from exc
         if result.created:
             _log.info("Created %s with %d rows", path, result.rows)
         elif not result.written:
@@ -1424,6 +1508,38 @@ class FredClient(BaseClient):
                 result.rows,
             )
         return result.changes
+
+
+def _write_frame(
+    frame: pd.DataFrame, path: str | Path, fmt: FrameFormat | None = None
+) -> Path:
+    """
+    This function writes a frame; for Excel, a column with days before 1900 becomes text.
+
+    Excel has no dates before 1900. Such a day would be stored as a negative
+    number, which Excel shows as ``#####``.
+
+    Args:
+        frame (pd.DataFrame): The data.
+        path (str | Path): Destination.
+        fmt (FrameFormat | None): Output format; by the file suffix when
+            ``None``.
+
+    Returns:
+        Path: The path written.
+    """
+    if (fmt or frame_format(path)) == "excel":
+        days = frame.select_dtypes("datetime")
+        early = [str(c) for c in days if days[c].lt(_EXCEL_FIRST).any()]
+        if early:
+            text = {c: days[c].dt.strftime("%Y-%m-%d") for c in early}
+            frame = frame.assign(**text)
+            _log.warning(
+                "Excel has no dates before 1900: wrote %s to %s as YYYY-MM-DD text",
+                ", ".join(early),
+                path,
+            )
+    return write_frame(frame, path, fmt)
 
 
 def _error_text(resp: requests.Response) -> str:

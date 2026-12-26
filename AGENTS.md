@@ -30,7 +30,7 @@ Layout:
   - `queries.py`: the argument checks and query parameters, with `UNITS`,
     `FREQUENCIES`, `AGGREGATIONS`, `OUTPUT_TYPES`, `EARLIEST` and `LATEST`.
   - `frames.py`: the typed listings, observation frames, the tidy shape and
-    the last date of a stored extract.
+    the series and dates of a stored extract.
 - `tests/`: network-mocked pytest suite, one `test_<module>.py` per module,
   plus `test_live.py` (one test marked `live`, skipped without
   `FRED_API_KEY`). `fakes.py` holds the fake service and session;
@@ -215,8 +215,12 @@ point says which.
   compared for revisions: a plain request's real-time period is always today
   and a superseded vintage's `realtime_end` changes, so comparing them would
   flag rows that did not change. Plain extracts re-fetch a look-back window
-  (730 days before the earliest of the series' last dates); real-time
-  extracts are re-fetched whole, since a new vintage can revise any date.
+  (730 days before the earliest of the series' last dates, or before today
+  when that date is a projection's); a series the file does not hold is
+  fetched from the file's first date. Real-time extracts are re-fetched
+  whole, since a new vintage can revise any date.
+- Excel output writes a date column with a day before 1900 as ISO text
+  (`_write_frame`): pandas with openpyxl stores such days as negative numbers.
 
 Keep live exploration small and polite: a few requests, one at a time.
 

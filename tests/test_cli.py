@@ -4,6 +4,8 @@ from __future__ import annotations  # For postponed evaluation of annotations
 
 import json  # For reading raw JSON output
 import logging  # For logging a line that quotes the key
+import re  # For finding the README's commands
+import shlex  # For splitting a command line
 import sys  # For setting the command line main() reads
 from pathlib import Path  # For the temporary folder
 from typing import Any  # For loose fixture types
@@ -17,6 +19,7 @@ from fakes import (
     FakeFred,  # For the fake service
     FakeSession,  # For a queued fake session
     gdp_pages,  # For two pages of release 53
+    series_meta,  # For the metadata of a made-up series
     session_client,  # For clients on a fake session
 )
 from pyfred import (
@@ -154,6 +157,46 @@ def test_cli_update_csv_start_on_empty_file(
     target.write_text(content)
     fire.Fire(cli, command=["update-csv", "gnp.csv", "GNPCA", "--start", "1930"])
     assert fake.observation_calls()[-1]["observation_start"] == "1930-01-01"
+
+
+def test_cli_update_csv_added_series(cli: Any, fake: FakeFred) -> None:
+    """This function checks that a series added to a scheduled command is fetched from the file's first date."""
+    options = ["--start", "1930", "--lookback-days", "365"]
+    fire.Fire(cli, command=["update-csv", "gnp.csv", "GNPCA", *options])
+    status = fire.Fire(cli, command=["update-csv", "gnp.csv", "GNPCA,GDP", *options])
+    assert status.startswith("Wrote 4 new/revised rows")
+    assert fake.observation_calls()[-1]["series_id"] == "GDP"
+    assert fake.observation_calls()[-1]["observation_start"] == "1930-01-01"
+
+
+def test_readme_update_commands(cli: Any, fake: FakeFred) -> None:
+    """This function checks that the README's update-csv examples run one after the other."""
+    readme = (Path(__file__).parents[1] / "README.md").read_text("utf-8")
+    commands = re.findall(
+        r"^uv run pyfred-client (update-csv .+)$", readme, re.MULTILINE
+    )
+    assert len(commands) > 1
+    for series_id in ("DGS10", "DGS2"):
+        fake.series[series_id] = series_meta(series_id, "Percent")
+        fake.observations[series_id] = [{"date": "2026-11-02", "value": "1.5"}]
+    for command in commands:
+        assert "new/revised rows" in fire.Fire(cli, command=shlex.split(command))
+
+
+def test_cli_excel_days_before_1900(
+    cli: Any, fake: FakeFred, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """This function checks that --out writes a column with days before 1900 as text, and says so."""
+    fake.series["GDP"]["seriess"][0]["observation_start"] = "1899-12-31"
+    fire.Fire(cli, command=["series", "GNPCA,GDP", "--out", "meta.xlsx"])
+    listing = pd.read_excel(tmp_path / "outputs" / "meta.xlsx")
+    assert list(listing["observation_start"]) == ["1929-01-01", "1899-12-31"]
+    assert listing["observation_end"].dtype.kind == "M"
+    assert "observation_start" in caplog.text
+    fake.series["GDP"]["seriess"][0]["observation_start"] = "1900-01-01"
+    fire.Fire(cli, command=["series", "GDP", "--out", "meta.xlsx"])
+    listing = pd.read_excel(tmp_path / "outputs" / "meta.xlsx")
+    assert list(listing["observation_start"]) == [pd.Timestamp("1900-01-01")]
 
 
 def test_main_turns_errors_into_exit_code(

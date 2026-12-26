@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- `update_csv` and `update-csv` left old values in a file whose series all run
+  into the future: potential output (`GDPPOT`, `NGDPPOT`), the natural rate of
+  unemployment (`NROU`), the Federal Reserve's projections (`FEDTARMD` and its
+  sister series). The look-back was counted from the last projected date, so a
+  later run of `GDPPOT` asked only for 2034 on, and one of `FEDTARMD` missed the
+  current or the next year. It is now counted from today when the last stored
+  date lies in the future. A file that also holds an ordinary series, such as
+  `GDP`, was not affected. Every release since 0.1.0 has the fault. **Fetch such
+  a file again**: run `update_csv` once with the file's first date as `start`
+  (`update_csv(path, "GDPPOT", start="1949")`), or delete the file and run the
+  command again. `update-csv` ignores `--start` once the file has rows.
+- A series added to an existing file got only the two years of the look-back,
+  without a message, and later runs never filled the gap. It is now fetched from
+  the first date stored in the file. Every release since 0.1.0 has the fault,
+  and a later run cannot tell such a gap from a short series. **If you added a
+  series to a file**, run `update_csv` once for that series with the file's first
+  date as `start` (`update_csv(path, "DGS30", start="2020")`), or delete the file
+  and run the command again.
+- Excel output stored days before 1900 as negative numbers, which Excel shows as
+  `#####`: pandas and openpyxl write them so, and Excel has no such dates. A
+  date column that holds one is now written as `YYYY-MM-DD` text, the whole
+  column, with a warning in the log; `pandas.read_excel` returns text for it, no
+  longer dates. This applies to `to_excel` and to `--out` with an `.xlsx` name.
+  Write such workbooks again if you open them in Excel; the values were right.
+- `vintage_dates` and `vintage-dates` given several series answered for the first
+  one and dropped the others without a message. They now raise `ValueError`.
+- `update_csv` on a file with other columns (the tidy shape against the default
+  one) advised `allow_schema_change=True`, an option it does not have. The error
+  now names both sets of columns and says to use the options the file was made
+  with, or another file.
+
+### Documentation
+
+- The help text of `update-csv --start` said that every later run uses the
+  look-back. A real-time query has none: from the second run on it re-fetches
+  every observation, those before `--start` included. The help text and the
+  README now say so, and that `update_csv` in Python keeps to a `start` passed on
+  every run.
+- The second `update-csv` example of the README updates the same file as the
+  first and lacked its `--tidy`, so it stopped with an error.
+
 ## [0.5.0] - 2026-12-24
 
 ### Fixed

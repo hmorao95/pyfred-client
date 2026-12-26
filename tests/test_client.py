@@ -310,6 +310,16 @@ def test_vintage_dates(client: FredClient, fake: FakeFred) -> None:
     assert fake.calls[-1][1]["limit"] == "10000"
 
 
+@pytest.mark.parametrize("ids", ["GDP,UNRATE", "gdp;unrate", ["GDP", "UNRATE"]])
+def test_vintage_dates_of_one_series_only(
+    client: FredClient, fake: FakeFred, ids: Any
+) -> None:
+    """This function checks that a second series is refused, not dropped."""
+    with pytest.raises(ValueError, match="one series, got 2: GDP, UNRATE"):
+        client.vintage_dates(ids)
+    assert not fake.calls
+
+
 def test_categories_releases_tags(client: FredClient, fake: FakeFred) -> None:
     """This function checks that categories, releases and tags are listed and typed."""
     assert client.category(125).to_dict("records") == [
@@ -923,9 +933,56 @@ def test_update_csv_refuses_another_shape(client: FredClient, tmp_path: Path) ->
     path = tmp_path / "gnp.csv"
     client.update_csv(path, "GNPCA")
     written = path.read_bytes()
-    with pytest.raises(SchemaChangeError):
+    with pytest.raises(
+        SchemaChangeError, match="tidy and real-time options"
+    ) as excinfo:
         client.update_csv(path, "GNPCA", tidy=True)
+    # update_csv has no such option, which wrapkit's own message advises.
+    assert "allow_schema_change" not in str(excinfo.value)
     assert path.read_bytes() == written
+
+
+def test_update_csv_refreshes_projections(
+    client: FredClient, fake: FakeFred, tmp_path: Path
+) -> None:
+    """This function checks that the look-back of a file that runs into the future is counted from today."""
+    path = tmp_path / "projection.csv"
+    year = pd.Timestamp.now().year
+    fake.observations["GNPCA"] = [
+        {"date": f"{y}-01-01", "value": "1"} for y in range(year - 6, year + 5)
+    ]
+    client.update_csv(path, "GNPCA")
+    # A new projection replaces every value.
+    for row in fake.observations["GNPCA"]:
+        row["value"] = "2"
+    client.update_csv(path, "GNPCA")
+    stored = pd.read_csv(path).set_index("date")["value"]
+    assert set(stored.loc[f"{year - 1}-01-01" :]) == {2}
+    assert stored.iloc[0] == 1  # before the look-back
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_added_series(
+    client: FredClient, fake: FakeFred, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that a series the file does not hold is fetched from the file's first date."""
+    path = tmp_path / "gnp.csv"
+    client.update_csv(path, "GNPCA", start="1930", tidy=tidy)
+    both = ["GNPCA", "GDP"]
+    added = client.update_csv(path, iter(both), lookback_days=365, tidy=tidy)
+    assert set(added["series_id"]) == {"GDP"}
+    assert list(added["date"].dt.year) == [1930, 1931, 1932, 1933]
+    starts = [c["observation_start"] for c in fake.observation_calls()[-2:]]
+    assert starts == ["1932-01-02", "1930-01-01"]  # 1932 is a leap year
+    # The file holds both now: the look-back applies to both.
+    assert client.update_csv(path, both, lookback_days=365, tidy=tidy).empty
+    starts = [c["observation_start"] for c in fake.observation_calls()[-2:]]
+    assert starts == ["1932-01-02", "1932-01-02"]
+    # Only a new series, and a look-back that reaches behind the first date.
+    fake.series["NEW"] = series_meta("NEW", "Index")
+    fake.observations["NEW"] = fake.observations["GDP"]
+    assert len(client.update_csv(path, "NEW", lookback_days=3650, tidy=tidy)) == 5
+    assert len(pd.read_csv(path)) == 13
 
 
 # --------------------------------------------------------------------------- #
@@ -950,7 +1007,7 @@ OLD_DAYS = ["1209-01-01", "1676-01-01", "1800-01-01", "2015-01-01", "2016-01-01"
 def test_old_series(
     client: FredClient, old: FakeFred, tmp_path: Path, *, tidy: bool
 ) -> None:
-    """This function checks that dates before 1677 survive in the frame, polars, CSV, Parquet and JSON, and that Excel output is written."""
+    """This function checks that dates before 1677 survive in the frame, polars, CSV, Parquet, JSON and Excel."""
     frame = client.observations("OLD", tidy=tidy)
     assert frame["date"].dtype == "datetime64[us]"
     assert [d.date().isoformat() for d in frame["date"]] == OLD_DAYS
@@ -966,7 +1023,11 @@ def test_old_series(
     assert pd.read_parquet(parquet)["date"].tolist() == frame["date"].tolist()
     records = json.loads(client.to_json(tmp_path / "o.json", "OLD").read_text())
     assert [r["date"][:10] for r in records] == OLD_DAYS
-    assert len(client.to_excel(tmp_path / "o.xlsx", "OLD").read_bytes())
+    # Excel has no dates before 1900: the whole column is text.
+    xlsx = client.to_excel(tmp_path / "o.xlsx", "OLD", tidy=tidy)
+    assert pd.read_excel(xlsx)["date"].tolist() == OLD_DAYS
+    xlsx = client.to_excel(tmp_path / "g.xlsx", "GNPCA", tidy=tidy)
+    assert pd.read_excel(xlsx)["date"].iloc[0] == pd.Timestamp("1929-01-01")
 
 
 @pytest.mark.parametrize("tidy", [False, True])
@@ -992,3 +1053,11 @@ def test_update_csv_old_series(
     assert stored["date"].tolist() == OLD_DAYS
     assert stored["value"].tolist() == [7, 1, 2, 3, 4]
     assert client.new_observations(path, "OLD", tidy=tidy).empty
+    # A series added to the file starts at its first date, 1209.
+    assert len(client.update_csv(path, ["OLD", "GNPCA"], tidy=tidy)) == 5
+    assert old.observation_calls()[-1]["observation_start"] == "1209-01-01"
+    # Another old series: its dates are in microseconds, the look-back's are not.
+    old.series["OLDER"] = series_meta("OLDER", "Index")
+    old.observations["OLDER"] = old.observations["OLD"]
+    added = client.update_csv(path, ["OLD", "OLDER"], tidy=tidy)
+    assert [d.date().isoformat() for d in added["date"]] == OLD_DAYS
