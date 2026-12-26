@@ -227,7 +227,8 @@ class FredClient(BaseClient):
         api_key (str | None): FRED API key (free, from
             https://fredaccount.stlouisfed.org/apikeys). Defaults to the
             ``FRED_API_KEY`` environment variable. It is sent as a query
-            parameter, never logged and never quoted in an error.
+            parameter, never logged and never quoted in an error. A client
+            that replays a wrapkit snapshot needs none.
         timeout (float): Per-request timeout in seconds.
         requests_per_second (float | None): Rate of network requests.
             ``None`` (the default) or ``0`` means :data:`DEFAULT_RATE`, one
@@ -283,9 +284,10 @@ class FredClient(BaseClient):
             session (requests.Session | None): Optional pre-built HTTP session.
 
         Raises:
-            ValueError: If no API key is given or set in ``FRED_API_KEY``
-                (and ``RateLimitError``, a ``ValueError``, if
-                ``requests_per_second`` is faster than :data:`RATE_LIMIT`).
+            ValueError: If no API key is given or set in ``FRED_API_KEY``,
+                unless the client replays a snapshot (and ``RateLimitError``,
+                a ``ValueError``, if ``requests_per_second`` is faster than
+                :data:`RATE_LIMIT`).
         """  # ruff: ignore[extraneous-docstring-exception] - raised by _resolve_key and the throttle, through BaseClient
         super().__init__(
             api_key=api_key,
@@ -309,13 +311,15 @@ class FredClient(BaseClient):
             api_key (str | None): The ``api_key`` argument.
 
         Returns:
-            str | None: The key; never ``None``.
+            str | None: The key; ``None`` only when a snapshot is replayed,
+            which sends no request.
 
         Raises:
-            ValueError: If there is no key (blank counts as none).
+            ValueError: If there is no key (blank counts as none) and requests
+                would be sent.
         """
         key = super()._resolve_key(api_key)
-        if key is None:
+        if key is None and not self._replaying:
             msg = (
                 f"No FRED API key: pass FredClient(api_key=...) or set the {KEY_ENV} "
                 "environment variable. Keys are free: "
@@ -397,7 +401,7 @@ class FredClient(BaseClient):
         re-raises the ``requests`` error with the key masked in its message
         and without the original chained to it.
         """
-        query = [*params, ("file_type", "json"), (_KEY_PARAM, self._api_key)]
+        query = [*params, ("file_type", "json"), (_KEY_PARAM, self._require_key())]
         resp = self._send("GET", endpoint, params=query)
         return self._decode_json(resp, endpoint)
 
@@ -428,7 +432,7 @@ class FredClient(BaseClient):
             "GET",
             label,
             params=[*params, ("format", "json")],
-            headers={"Authorization": f"Bearer {self._api_key}"},
+            headers={"Authorization": f"Bearer {self._require_key()}"},
         )
         return self._decode_json(resp, label), _served_at(resp)
 

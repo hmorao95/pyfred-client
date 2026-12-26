@@ -3,6 +3,7 @@
 from __future__ import annotations  # For postponed evaluation of annotations
 
 import builtins  # For hiding polars from the import system
+import io  # For the body of a real answer
 import json  # For checking headers and written JSON
 import logging  # For capturing DEBUG log lines
 import sys  # For removing polars from loaded modules
@@ -14,6 +15,7 @@ import pandas as pd  # For missing-value checks and expected frames
 import polars as pl  # For checking polars results
 import pytest  # For approximate values, raises and fixtures
 import requests  # For the default session type and transport errors
+from requests.adapters import HTTPAdapter  # For answering a real session
 from wrapkit.incremental import SchemaChangeError  # For the column-change error
 
 from fakes import (
@@ -437,6 +439,49 @@ def test_missing_key_is_a_clear_error(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="No FRED API key"):
         FredClient(api_key="  ")
     assert FredClient(api_key=f" {FAKE_KEY} ")._api_key == FAKE_KEY
+
+
+def test_snapshot_is_replayed_without_a_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """This function checks that a snapshot recorded with a key is read back without one, and nothing is sent."""
+    sent: list[str] = []
+
+    def send(
+        _self: HTTPAdapter, request: requests.PreparedRequest, **_kwargs: object
+    ) -> requests.Response:
+        """This function answers every request with the same JSON object."""
+        sent.append(str(request.url))
+        answer = requests.Response()
+        answer.status_code, answer.url = 200, str(request.url)
+        answer.raw = io.BytesIO(b'{"ok": 1}')
+        return answer
+
+    def read(fred: FredClient) -> list[object]:
+        """This function makes one request to each version of the API."""
+        second, _ = fred._request_v2("release/observations", [("release_id", "53")])
+        return [fred.raw("series", series_id="GDP"), second]
+
+    monkeypatch.setattr(HTTPAdapter, "send", send)
+    monkeypatch.setenv("WRAPKIT_SNAPSHOT_DIR", str(tmp_path))
+    monkeypatch.setenv("WRAPKIT_SNAPSHOT", "record")
+    recorded = read(FredClient())
+    assert len(sent) == 2
+
+    monkeypatch.delenv(KEY_ENV)
+    monkeypatch.setenv("WRAPKIT_SNAPSHOT", "replay")
+    fred = FredClient()
+    assert read(fred) == recorded
+    with pytest.raises(LookupError):  # Not recorded: refused, not asked for.
+        fred.raw("series", series_id="CPIAUCSL")
+    assert len(sent) == 2
+
+    # A client that sends requests, or records them, still needs the key.
+    for mode in ("record", "off"):
+        monkeypatch.setenv("WRAPKIT_SNAPSHOT", mode)
+        with pytest.raises(ValueError, match=r"No FRED API key.*FRED_API_KEY.*apikeys"):
+            FredClient()
+    assert len(sent) == 2
 
 
 def test_key_never_logged(caplog: pytest.LogCaptureFixture) -> None:

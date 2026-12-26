@@ -235,9 +235,9 @@ Keep live exploration small and polite: a few requests, one at a time.
   adds the key and `file_type`; v2 calls through `_request_v2`, which sends
   the key as an `Authorization: Bearer` header and returns the server's
   `Date`. Behaviour specific to FRED lives in documented `BaseClient` hooks:
-  `_resolve_key` (a missing key is a `ValueError` at construction), `_check`
-  (an error answer becomes a short, keyless `RuntimeError`) and
-  `_decode_json` (the answer must be a JSON object without
+  `_resolve_key` (a missing key is a `ValueError` at construction, unless a
+  snapshot is replayed), `_check` (an error answer becomes a short, keyless
+  `RuntimeError`) and `_decode_json` (the answer must be a JSON object without
   `error_message`); `retry_policy` is `_FredRetryPolicy` (a 429 waits a full
   minute). Never override other private `BaseClient` methods.
   `force_user_agent` is off: a caller's session that sets a User-Agent keeps

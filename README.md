@@ -288,7 +288,11 @@ delta = fred.new_observations(
 FRED requires a key on every request. Request one (free) at
 <https://fredaccount.stlouisfed.org/apikeys>, then put it in the
 `FRED_API_KEY` environment variable or pass `FredClient(api_key=...)`. Without
-one the client stops at once with an error that says where to get it.
+one the client stops at once with an error that says where to get it. Only a
+client that replays a [wrapkit](https://github.com/hmorao95/wrapkit) snapshot
+(`WRAPKIT_SNAPSHOT=replay` and the folder in `WRAPKIT_SNAPSHOT_DIR`) needs no key,
+since it sends no request. A snapshot is a stored copy of FRED content: see
+"Data and terms" below before you record one.
 
 The key travels as a query parameter, so it is handled as a secret: log lines
 are built without it, and the package and HTTP loggers (urllib3 logs full
@@ -468,9 +472,9 @@ through the [FRED API](https://fred.stlouisfed.org/docs/api/fred/), under the
 
 - The terms prohibit storing, caching or archiving any portion of FRED
   content, and incorporating it in any other database or compilation. This
-  package keeps nothing on disk by itself, but `update_csv`, `to_parquet` and
-  the `--out` files store FRED content: use them for your own transient work
-  only. You are responsible for complying with the terms.
+  package keeps nothing on disk by itself, but `update_csv`, `to_parquet`, the
+  `--out` files and a recorded wrapkit snapshot store FRED content: use them for
+  your own transient work only. You are responsible for complying with the terms.
 - Series whose notes contain the word "Copyright" are owned by third parties.
   Using them beyond what the terms allow needs the data owner's permission;
   the St. Louis Fed cannot give it.
