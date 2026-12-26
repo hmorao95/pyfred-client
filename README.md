@@ -260,8 +260,9 @@ one) raises `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
   early `start`. The Congressional Budget Office, for one, can revise the whole
   path of `GDPPOT` and `NROU`, past years included.
 - **A series added later.** A series the file does not hold yet is fetched from
-  the first date stored in the file, not from its own first observation. Pass an
-  earlier `start` once for more.
+  the first date stored in the file, not from its own first observation. A
+  monthly series added to a daily file that begins on 2 January therefore begins
+  in February. Pass an earlier `start` once for more.
 - **Real-time queries.** They have no look-back: each run re-fetches every
   observation, or those from `start` if you pass it on every run. The command
   line uses `--start` on the first run only, so its second run adds the
