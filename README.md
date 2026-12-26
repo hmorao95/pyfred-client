@@ -221,7 +221,8 @@ century), the whole `date` column is `datetime64[us]` instead.
 
 Excel has no dates before 1900 and shows them as `#####`. In an `.xlsx` file, a
 date column that holds such a day is therefore written as `YYYY-MM-DD` text, all
-of it, with a warning in the log. The other formats keep the dates.
+of it so that it stays one type, with a warning in the log. `pandas.read_excel`
+returns text for it. The other formats keep the dates.
 
 ### Tidy output
 

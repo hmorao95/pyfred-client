@@ -17,19 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   current or the next year. It is now counted from today when the last stored
   date lies in the future. A file that also holds an ordinary series, such as
   `GDP`, was not affected. Every release since 0.1.0 has the fault. **Fetch such
-  a file again**: run `update_csv` once with an early `start`
-  (`update_csv(path, ids, start="1900")`), or delete the file and run the
-  command again.
+  a file again**: run `update_csv` once with the file's first date as `start`
+  (`update_csv(path, "GDPPOT", start="1949")`), or delete the file and run the
+  command again. `update-csv` ignores `--start` once the file has rows.
 - A series added to an existing file got only the two years of the look-back,
   without a message, and later runs never filled the gap. It is now fetched from
   the first date stored in the file. Every release since 0.1.0 has the fault,
   and a later run cannot tell such a gap from a short series. **If you added a
-  series to a file**, run `update_csv` once with an early `start` for it, or
-  delete the file and run the command again.
+  series to a file**, run `update_csv` once for that series with the file's first
+  date as `start` (`update_csv(path, "DGS30", start="2020")`), or delete the file
+  and run the command again.
 - Excel output stored days before 1900 as negative numbers, which Excel shows as
   `#####`: pandas and openpyxl write them so, and Excel has no such dates. A
-  date column that holds one is now written as `YYYY-MM-DD` text, with a warning
-  in the log. This applies to `to_excel` and to `--out` with an `.xlsx` name.
+  date column that holds one is now written as `YYYY-MM-DD` text, the whole
+  column, with a warning in the log; `pandas.read_excel` returns text for it, no
+  longer dates. This applies to `to_excel` and to `--out` with an `.xlsx` name.
   Write such workbooks again if you open them in Excel; the values were right.
 - `vintage_dates` and `vintage-dates` given several series answered for the first
   one and dropped the others without a message. They now raise `ValueError`.

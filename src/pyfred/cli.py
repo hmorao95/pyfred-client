@@ -465,9 +465,10 @@ class _Cli:
             start (str | None): First observation date on the initial run
                 (while the CSV is missing, empty or holds no rows). Later
                 runs ignore it, so the same command can be scheduled: a plain
-                query re-fetches from the look-back, but a real-time query
-                has none and re-fetches every observation, those before
-                ``start`` included. :meth:`FredClient.update_csv` keeps to a
+                query re-fetches from the look-back, which can begin before a
+                recent ``start``, but a real-time query has none and
+                re-fetches every observation, those before ``start``
+                included. :meth:`FredClient.update_csv` keeps to a
                 ``start`` passed on every run, and re-fetches from an
                 earlier one passed once.
             lookback_days (int): Days re-fetched before the last stored date
