@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- A client that replays a wrapkit snapshot (`WRAPKIT_SNAPSHOT=replay`) needs no
+  API key. It stopped with "No FRED API key", although a replay sends nothing,
+  so a reader who had the snapshot of a data build still had to register for a
+  key. Without a snapshot, or while one is recorded, a missing key gives the same
+  error as before.
+
 ## [0.5.1] - 2026-12-26
 
 ### Fixed

@@ -288,7 +288,10 @@ delta = fred.new_observations(
 FRED requires a key on every request. Request one (free) at
 <https://fredaccount.stlouisfed.org/apikeys>, then put it in the
 `FRED_API_KEY` environment variable or pass `FredClient(api_key=...)`. Without
-one the client stops at once with an error that says where to get it.
+one the client stops at once with an error that says where to get it. Only a
+client that replays a [wrapkit](https://github.com/hmorao95/wrapkit) snapshot
+(`WRAPKIT_SNAPSHOT=replay` and the folder in `WRAPKIT_SNAPSHOT_DIR`) needs no key,
+since it sends no request.
 
 The key travels as a query parameter, so it is handled as a secret: log lines
 are built without it, and the package and HTTP loggers (urllib3 logs full
