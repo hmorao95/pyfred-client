@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-26
+
 ### Fixed
 
 - `update_csv` and `update-csv` left old values in a file whose series all run
@@ -372,7 +374,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Network-mocked test suite with fixtures modelled on the documented
   examples, one opt-in live test (needs a key), Sphinx docs.
 
-[Unreleased]: https://github.com/hmorao95/pyfred-client/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/hmorao95/pyfred-client/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/hmorao95/pyfred-client/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/hmorao95/pyfred-client/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/hmorao95/pyfred-client/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/hmorao95/pyfred-client/compare/v0.3.0...v0.4.0
