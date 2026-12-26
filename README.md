@@ -452,7 +452,7 @@ uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
 
 If you use this wrapper, please cite it (see [CITATION.cff](CITATION.cff)):
 
-> Morão, H. (2026). *pyfred-client* (v0.5.1) [Software].
+> Morão, H. (2026). *pyfred-client* (v0.5.2) [Software].
 > https://pypi.org/project/pyfred-client/
 
 Please also credit the data source: Federal Reserve Bank of St. Louis, FRED

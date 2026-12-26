@@ -1224,7 +1224,7 @@ wheels = [
 
 [[package]]
 name = "pyfred-client"
-version = "0.5.1"
+version = "0.5.2"
 source = { editable = "." }
 default-groups = ["dev", "typing"]
 dependencies = [
